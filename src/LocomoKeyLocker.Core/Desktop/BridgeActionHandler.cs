@@ -36,6 +36,8 @@ public sealed class BridgeActionHandler
         "lock_vault",
         "panic_lock",
         "save_item",
+        "save_and_close",
+        "save_and_continue",
         "rekey_item",
         "rotate_passphrase",
         "approve_once",
@@ -267,7 +269,7 @@ public sealed class BridgeActionHandler
 
                 var metaKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "category", "name", "handle", "allowed_base_urls", "schema_id", "approval_id"
+                    "category", "name", "handle", "allowed_base_urls", "schema_id", "approval_id", "config_params_json"
                 };
 
                 var secretValues = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -280,6 +282,24 @@ public sealed class BridgeActionHandler
                         string? val = GetString(payload, kv.Key);
                         if (!string.IsNullOrWhiteSpace(val))
                             secretValues[kv.Key] = val;
+                    }
+
+                    string? extractedJson = GetString(payload, "config_params_json");
+                    if (!string.IsNullOrWhiteSpace(extractedJson))
+                    {
+                        try
+                        {
+                            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(extractedJson);
+                            if (parsed is not null)
+                            {
+                                foreach (var (pk, pv) in parsed)
+                                {
+                                    if (!string.IsNullOrWhiteSpace(pk))
+                                        secretValues[pk] = pv ?? string.Empty;
+                                }
+                            }
+                        }
+                        catch (JsonException) { }
                     }
                 }
 
@@ -342,6 +362,71 @@ public sealed class BridgeActionHandler
                 {
                     return new BridgeResponse(false, "rotate_failed", ex.Message);
                 }
+            }
+
+            case "save_and_close":
+            case "save_and_continue":
+            {
+                var session = _getSession();
+                if (session is null || !session.IsUnlocked)
+                    return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci. Buka kunci terlebih dahulu.");
+
+                string category = GetString(payload, "category") ?? "custom";
+                string name = GetString(payload, "name") ?? GetString(payload, "handle") ?? "Item Baru";
+                string handle = GetString(payload, "handle") ?? "";
+                if (string.IsNullOrWhiteSpace(handle))
+                    return new BridgeResponse(false, "validation_error", "Handle simbolik wajib diisi.");
+
+                var metaKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "category", "name", "handle", "allowed_base_urls", "schema_id", "approval_id", "config_params_json"
+                };
+                var secretValues = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (payload is not null)
+                {
+                    foreach (var kv in payload)
+                    {
+                        if (metaKeys.Contains(kv.Key)) continue;
+                        string? val = GetString(payload, kv.Key);
+                        if (!string.IsNullOrWhiteSpace(val)) secretValues[kv.Key] = val;
+                    }
+                    string? extractedJson = GetString(payload, "config_params_json");
+                    if (!string.IsNullOrWhiteSpace(extractedJson))
+                    {
+                        try
+                        {
+                            var parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(extractedJson);
+                            if (parsed is not null)
+                                foreach (var (pk, pv) in parsed)
+                                    if (!string.IsNullOrWhiteSpace(pk)) secretValues[pk] = pv ?? string.Empty;
+                        }
+                        catch (JsonException) { }
+                    }
+                }
+
+                var sec = session.ListSections().FirstOrDefault(s => string.Equals(s.Category, category, StringComparison.OrdinalIgnoreCase));
+                string sectionId = string.IsNullOrEmpty(sec.SectionId)
+                    ? session.AddSection(category.ToUpperInvariant(), category).SectionId
+                    : sec.SectionId;
+                session.UpsertItem(sectionId, handle.Trim(), name.Trim(), category, secretValues);
+
+                string? approvalId = GetString(payload, "approval_id");
+                if (req.ActionId == "save_and_continue" && !string.IsNullOrWhiteSpace(approvalId))
+                {
+                    _approvalManager.Decide(approvalId, ApprovalDecision.ApprovedOnce, secretValues);
+                }
+                else if (req.ActionId == "save_and_close" && !string.IsNullOrWhiteSpace(approvalId))
+                {
+                    _approvalManager.Decide(approvalId, ApprovalDecision.Denied);
+                }
+
+                return new BridgeResponse(
+                    Ok: true,
+                    Event: req.ActionId,
+                    Message: req.ActionId == "save_and_continue"
+                        ? $"'{handle}' tersimpan & melanjutkan tugas AI."
+                        : $"'{handle}' tersimpan.",
+                    CloseOverlay: true);
             }
 
             case "approve_once":

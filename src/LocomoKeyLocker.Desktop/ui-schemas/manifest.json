@@ -25,9 +25,14 @@
       "sha256": "e7dd1559a55b1dc31261887e597e7966555f8cd994fb82cf1d642f03934200ad"
     },
     {
+      "id": "hitl.register_item",
+      "path": "hitl/register-item.json",
+      "sha256": "275d6912fe8d0b1adfeda504d5dd7073c8c379a24fd47879c0fb757b35458afb"
+    },
+    {
       "id": "settings.mcp_connect",
       "path": "settings/mcp-connect.json",
-      "sha256": "3f97290fcc2dec74be3895f7bcd3992d86318bf5e2c1282bb3ea137ddb57831e"
+      "sha256": "b6db745d618f94874036db4be1a546fe2e76245faf5d094ed051bb8851645b3b"
     },
     {
       "id": "settings.security",
@@ -42,7 +47,7 @@
     {
       "id": "vault.item_form",
       "path": "vault/item-form.json",
-      "sha256": "f2291960229d46520a86dc401332d02d406697ac5bcd7d9e849a5cc9b5cef74c"
+      "sha256": "bdf24b7e262bc64541f9323fbc85a2aa3bff01df225023c08a055a889df067f3"
     },
     {
       "id": "vault.quick_search",

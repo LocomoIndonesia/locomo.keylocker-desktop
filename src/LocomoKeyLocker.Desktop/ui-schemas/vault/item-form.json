@@ -38,8 +38,11 @@
     { "id": "password", "type": "password", "label": "Password / App Password", "placeholder": "Masukkan password...", "half": true, "visible_when": { "field": "category", "equals": ["login", "ssh_vps", "ssh_cpanel", "ftp", "database", "smtp"] } },
     { "id": "private_key", "type": "textarea", "label": "Private Key PEM (opsional utk SSH key)", "placeholder": "-----BEGIN OPENSSH PRIVATE KEY-----", "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel"] } },
 
-    { "id": "file_type", "type": "select", "label": "Tipe File Rahasia", "options": [".env", "appsettings.json", "web.config", "config.php", "config.ini", ".pem"], "half": true, "visible_when": { "field": "category", "equals": ["secret_file"] } },
-    { "id": "file_content", "type": "textarea", "label": "Isi File / Catatan Rahasia", "placeholder": "KEY=VALUE atau konten config...", "visible_when": { "field": "category", "equals": ["secret_file", "custom"] } }
+    { "id": "file_type", "type": "select", "label": "Tipe File Rahasia", "options": [".env", "appsettings.json", "web.config", "config.php", "config.ini", ".pem", ".key", "other"], "half": true, "visible_when": { "field": "category", "equals": ["secret_file"] } },
+    { "id": "uploaded_file", "type": "file", "label": "Upload File Rahasia (Otomatis Ekstrak Parameter Config)", "half": true, "visible_when": { "field": "category", "equals": ["secret_file"] } },
+    { "id": "file_description", "type": "text", "label": "Deskripsi File (untuk non-config / catatan)", "placeholder": "Contoh: Sertifikat TLS server produksi 2026", "visible_when": { "field": "file_type", "equals": [".pem", ".key", "other"] } },
+    { "id": "config_params_json", "type": "kv_editor", "label": "Parameter Config (Edit Value / + Tambah)", "visible_when": { "field": "category", "equals": ["secret_file"] } },
+    { "id": "file_content", "type": "textarea", "label": "Isi File / Catatan Rahasia", "placeholder": "Otomatis terisi saat upload, atau ketik manual...", "visible_when": { "field": "category", "equals": ["secret_file", "custom"] } }
   ],
   "actions": [
     { "id": "navigate", "label": "Batal", "style": "secondary", "require_grace": false, "target_schema": "vault.dashboard" },

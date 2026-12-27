@@ -66,11 +66,15 @@ public partial class App : Application
             Dispatcher.InvokeAsync(() =>
             {
                 _trayManager?.UpdateStatus("Approval Pending", _vaultSession?.IsUnlocked ?? false, _approvalManager?.PendingCount ?? 1);
-                ShowFloatingSchema("hitl.on_demand", new Dictionary<string, object?>
+                string schemaId = string.Equals(req.ActionType, "REGISTER_ITEM", StringComparison.OrdinalIgnoreCase)
+                    ? "hitl.register_item"
+                    : "hitl.on_demand";
+                ShowFloatingSchema(schemaId, new Dictionary<string, object?>
                 {
                     ["approval_id"] = req.ApprovalId,
                     ["actor_agent"] = req.ActorAgent,
                     ["target_handle"] = req.TargetHandle,
+                    ["handle"] = req.TargetHandle,
                     ["command_preview"] = req.CommandPreview,
                     ["script_sha256"] = req.ScriptSha256 ?? "-",
                     ["vault_locked"] = !(_vaultSession?.IsUnlocked ?? false)

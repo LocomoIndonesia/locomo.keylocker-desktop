@@ -5,8 +5,8 @@
   "subtitle": "Hubungkan KeyLocker Desktop ke AI Coding Agent secara otomatis (mode stdio -> Named Pipe, 0 token di config IDE).",
   "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
   "fields": [
-    { "id": "agent_id", "type": "select", "label": "Pilih AI Coding Agent", "options": ["antigravity", "cursor", "claude", "opencode"] },
-    { "type": "code_readonly", "bind": "detected_summary", "label": "Agent Terdeteksi" }
+    { "id": "agent_id", "type": "select", "label": "Pilih AI Coding Agent", "options": ["antigravity", "antigravity-ide", "cursor", "claude", "opencode"] },
+    { "type": "code_readonly", "bind": "detected_summary", "label": "Agent Terdeteksi di Perangkat Ini" }
   ],
   "actions": [
     { "id": "revoke_mcp", "label": "Revoke / Putuskan", "style": "danger", "require_grace": false },

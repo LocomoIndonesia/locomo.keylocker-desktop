@@ -26,13 +26,16 @@
   let fieldInputs = {};
   let fieldMeta = [];
   let graceTimers = [];
+  let handleManuallyEdited = false;
+  let kvRowsContainer = null;
 
   const HIDE_SIDEBAR_SCHEMAS = new Set([
     "auth.first_run",
     "auth.online_login",
     "auth.login",
     "vault.quick_search",
-    "hitl.on_demand"
+    "hitl.on_demand",
+    "hitl.register_item"
   ]);
 
   function clearGraceTimers() {
@@ -42,6 +45,27 @@
 
   function clearChildren(el) {
     while (el.firstChild) el.removeChild(el.firstChild);
+  }
+
+  function slugify(val) {
+    return String(val || "")
+      .toLowerCase()
+      .trim()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+  }
+
+  function syncAutoHandle() {
+    if (handleManuallyEdited) return;
+    const handleInp = fieldInputs.handle;
+    const nameInp = fieldInputs.name;
+    const catInp = fieldInputs.category;
+    if (!handleInp || !nameInp || !catInp) return;
+    const catSlug = slugify(catInp.value) || "custom";
+    const nameSlug = slugify(nameInp.value);
+    if (nameSlug) {
+      handleInp.value = "lkl://" + catSlug + "/" + nameSlug;
+    }
   }
 
   function setStatus(text, isOk) {
@@ -69,19 +93,90 @@
     if (/[0-9]/.test(value) || /[^A-Za-z0-9]/.test(value)) score += 1;
 
     strengthBarEl.style.width = Math.min(100, score * 20) + "%";
-    if (score <= 2) {
-      strengthBarEl.style.background = "#ef4444";
-      strengthLabelEl.textContent = "Lemah";
-    } else if (score === 3) {
-      strengthBarEl.style.background = "#f59e0b";
-      strengthLabelEl.textContent = "Cukup";
-    } else if (score === 4) {
-      strengthBarEl.style.background = "#0ea5e9";
-      strengthLabelEl.textContent = "Kuat";
-    } else {
-      strengthBarEl.style.background = "#22c55e";
-      strengthLabelEl.textContent = "Sangat Kuat";
+    if (score <= 2) { strengthBarEl.style.background = "#ef4444"; strengthLabelEl.textContent = "Lemah"; }
+    else if (score === 3) { strengthBarEl.style.background = "#f59e0b"; strengthLabelEl.textContent = "Cukup"; }
+    else if (score === 4) { strengthBarEl.style.background = "#0ea5e9"; strengthLabelEl.textContent = "Kuat"; }
+    else { strengthBarEl.style.background = "#22c55e"; strengthLabelEl.textContent = "Sangat Kuat"; }
+  }
+
+  function addKvRow(key, value) {
+    if (!kvRowsContainer) return;
+    const row = document.createElement("div");
+    row.className = "kv-row";
+
+    const kInp = document.createElement("input");
+    kInp.type = "text";
+    kInp.className = "kv-key";
+    kInp.placeholder = "KEY_NAME";
+    kInp.value = key || "";
+
+    const vInp = document.createElement("input");
+    vInp.type = "text";
+    vInp.className = "kv-val";
+    vInp.placeholder = "value";
+    vInp.value = value !== undefined && value !== null ? String(value) : "";
+
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.className = "btn-mini danger";
+    rm.textContent = "Hapus";
+    rm.addEventListener("click", function () {
+      if (row.parentNode) row.parentNode.removeChild(row);
+    });
+
+    row.appendChild(kInp);
+    row.appendChild(vInp);
+    row.appendChild(rm);
+    kvRowsContainer.appendChild(row);
+  }
+
+  function collectKvJson() {
+    if (!kvRowsContainer) return "";
+    const out = {};
+    const rows = kvRowsContainer.querySelectorAll(".kv-row");
+    rows.forEach(function (r) {
+      const k = r.querySelector(".kv-key").value.trim();
+      const v = r.querySelector(".kv-val").value;
+      if (k) out[k] = v;
+    });
+    return Object.keys(out).length > 0 ? JSON.stringify(out) : "";
+  }
+
+  function extractConfigParams(fileName, text) {
+    const lower = String(fileName || "").toLowerCase();
+    const extracted = {};
+
+    if (lower.endsWith(".json")) {
+      try {
+        const obj = JSON.parse(text);
+        (function flatten(node, prefix) {
+          if (!node || typeof node !== "object" || Array.isArray(node)) return;
+          Object.keys(node).forEach(function (k) {
+            const full = prefix ? prefix + ":" + k : k;
+            const val = node[k];
+            if (val !== null && typeof val === "object" && !Array.isArray(val)) flatten(val, full);
+            else extracted[full] = val === null ? "" : String(val);
+          });
+        })(obj, "");
+      } catch (_err) { }
+      return extracted;
     }
+
+    if (lower.endsWith(".env") || lower.indexOf(".env.") >= 0 || lower.endsWith(".ini")) {
+      String(text || "").split(/\r?\n/).forEach(function (line) {
+        const t = line.trim();
+        if (!t || t.startsWith("#") || t.startsWith(";") || t.startsWith("[")) return;
+        const eq = t.indexOf("=");
+        if (eq > 0) {
+          const k = t.slice(0, eq).trim();
+          const v = t.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "");
+          if (k) extracted[k] = v;
+        }
+      });
+      return extracted;
+    }
+
+    return extracted;
   }
 
   function evaluateVisibleWhen() {
@@ -107,6 +202,12 @@
     fieldMeta.forEach(function (entry) {
       const id = entry.spec.id;
       if (!id || entry.element.classList.contains("hidden")) return;
+      if (entry.spec.type === "kv_editor") {
+        const json = collectKvJson();
+        if (json) payload[id] = json;
+        return;
+      }
+      if (entry.spec.type === "file") return;
       const inp = fieldInputs[id];
       if (!inp) return;
       payload[id] = inp.type === "checkbox" ? Boolean(inp.checked) : String(inp.value || "");
@@ -150,6 +251,8 @@
     activeContext = context || {};
     fieldInputs = {};
     fieldMeta = [];
+    handleManuallyEdited = Boolean(activeContext.handle);
+    kvRowsContainer = null;
 
     titleEl.textContent = schema.title || "Locomo KeyLocker";
     subtitleEl.textContent = schema.subtitle || "";
@@ -211,6 +314,49 @@
           box.className = "code-box";
           box.textContent = boundVal || "-";
           wrap.appendChild(box);
+        } else if (f.type === "kv_editor") {
+          const editor = document.createElement("div");
+          editor.className = "kv-editor";
+          kvRowsContainer = document.createElement("div");
+          kvRowsContainer.style.display = "flex";
+          kvRowsContainer.style.flexDirection = "column";
+          kvRowsContainer.style.gap = "6px";
+          const addBtn = document.createElement("button");
+          addBtn.type = "button";
+          addBtn.className = "btn-mini";
+          addBtn.textContent = "+ Tambah Parameter";
+          addBtn.addEventListener("click", function () { addKvRow("", ""); });
+          editor.appendChild(kvRowsContainer);
+          editor.appendChild(addBtn);
+          wrap.appendChild(editor);
+        } else if (f.type === "file") {
+          const finp = document.createElement("input");
+          finp.type = "file";
+          finp.addEventListener("change", function () {
+            const file = finp.files && finp.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function () {
+              const text = String(reader.result || "");
+              if (fieldInputs.file_content) fieldInputs.file_content.value = text;
+              if (fieldInputs.name && !fieldInputs.name.value) {
+                fieldInputs.name.value = file.name;
+                syncAutoHandle();
+              }
+              const params = extractConfigParams(file.name, text);
+              const keys = Object.keys(params);
+              if (keys.length > 0 && kvRowsContainer) {
+                clearChildren(kvRowsContainer);
+                keys.forEach(function (k) { addKvRow(k, params[k]); });
+                setStatus("Berhasil mengekstrak " + keys.length + " parameter dari " + file.name + ".", true);
+              } else {
+                setStatus("File '" + file.name + "' dimuat. Tambahkan deskripsi bila perlu.", true);
+              }
+            };
+            reader.readAsText(file);
+          });
+          wrap.appendChild(finp);
+          if (f.id) fieldInputs[f.id] = finp;
         } else if (f.type === "select") {
           const sel = document.createElement("select");
           (f.options || []).forEach(function (opt) {
@@ -219,7 +365,10 @@
             o.textContent = opt;
             sel.appendChild(o);
           });
-          sel.addEventListener("change", evaluateVisibleWhen);
+          sel.addEventListener("change", function () {
+            evaluateVisibleWhen();
+            if (f.id === "category") syncAutoHandle();
+          });
           wrap.appendChild(sel);
           if (f.id) fieldInputs[f.id] = sel;
         } else if (f.type === "textarea") {
@@ -237,6 +386,15 @@
           if (f.id === "local_master_passphrase" || f.id === "new_passphrase") {
             strengthWrapEl.classList.remove("hidden");
             inp.addEventListener("input", function () { updateStrength(inp.value); });
+          }
+          if (f.id === "name") {
+            inp.addEventListener("input", syncAutoHandle);
+          }
+          if (f.id === "handle") {
+            inp.addEventListener("input", function () {
+              handleManuallyEdited = true;
+              inp.value = inp.value.toLowerCase().replace(/\s+/g, "-");
+            });
           }
           wrap.appendChild(inp);
           if (f.id) fieldInputs[f.id] = inp;

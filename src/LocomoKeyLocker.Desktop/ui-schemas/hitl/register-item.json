@@ -1,0 +1,24 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "hitl.register_item",
+  "title": "Daftarkan Kredensial Baru",
+  "subtitle": "Permintaan on-the-fly dari AI Agent. Isi nilai langsung di sini — rahasia tidak pernah lewat chat LLM.",
+  "risk_level": "GUARDED",
+  "window": { "topmost": true, "exclude_from_capture": true, "click_guard_ms": 500 },
+  "fields": [
+    { "type": "badge", "bind": "actor_agent", "label": "Agent Peminta" },
+    { "type": "code_readonly", "bind": "command_preview", "label": "Parameter Dibutuhkan" },
+    { "id": "category", "type": "select", "label": "Kategori", "options": ["ftp", "ssh_vps", "ssh_cpanel", "api", "mcp", "database", "smtp", "login", "secret_file", "custom"] },
+    { "id": "name", "type": "text", "label": "Nama Item", "placeholder": "Contoh: FTP Produksi", "half": true, "required": true },
+    { "id": "handle", "type": "text", "label": "Handle (auto-slug)", "bind": "handle", "half": true, "required": true },
+    { "id": "host", "type": "text", "label": "Host / Server", "half": true },
+    { "id": "port", "type": "text", "label": "Port", "half": true },
+    { "id": "username", "type": "text", "label": "Username", "half": true },
+    { "id": "password", "type": "password", "label": "Password / Token", "half": true }
+  ],
+  "actions": [
+    { "id": "deny", "label": "Batal", "style": "secondary", "require_grace": false },
+    { "id": "save_and_close", "label": "Simpan", "style": "secondary", "require_grace": false },
+    { "id": "save_and_continue", "label": "Simpan & Lanjutkan", "style": "primary", "require_grace": true }
+  ]
+}

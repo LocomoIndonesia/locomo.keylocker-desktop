@@ -201,6 +201,24 @@ public sealed class McpJsonRpcRouter
             },
             new
             {
+                name = "keylocker_register_item",
+                description = "Request user to register a new secret/config item via the desktop On-the-Fly floating form (no plaintext values sent from AI).",
+                _meta = uiMeta,
+                inputSchema = new
+                {
+                    type = "object",
+                    properties = new
+                    {
+                        category = new { type = "string", @default = "ftp" },
+                        suggested_name = new { type = "string" },
+                        suggested_handle = new { type = "string" },
+                        required_keys = new { type = "array", items = new { type = "string" } }
+                    },
+                    required = new[] { "category", "suggested_name" }
+                }
+            },
+            new
+            {
                 name = "keylocker_request_approval",
                 description = "Trigger floating Always-On-Top HITL approval card on desktop.",
                 _meta = uiMeta,
@@ -236,6 +254,38 @@ public sealed class McpJsonRpcRouter
             string? secId = GetString(args, "section_id");
             var refs = vaultSession.ListRefs(secId);
             return (false, new { count = refs.Count, refs, vault_loaded = true });
+        }
+
+        if (toolName == "keylocker_register_item")
+        {
+            string category = GetString(args, "category") ?? "custom";
+            string suggestedName = GetString(args, "suggested_name") ?? "New Secret";
+            string slug = string.Concat(suggestedName.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-')).Trim('-');
+            while (slug.Contains("--", StringComparison.Ordinal)) slug = slug.Replace("--", "-", StringComparison.Ordinal);
+            string suggestedHandle = GetString(args, "suggested_handle") ?? $"lkl://{category}/{slug}";
+
+            var keys = new List<string>();
+            if (args.ValueKind == JsonValueKind.Object && args.TryGetProperty("required_keys", out var rk) && rk.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in rk.EnumerateArray())
+                {
+                    if (el.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(el.GetString()))
+                        keys.Add(el.GetString()!);
+                }
+            }
+
+            string preview = keys.Count > 0 ? $"keys: {string.Join(", ", keys)}" : $"category: {category}";
+            var decision = await _approvalManager.RequestApprovalAsync(
+                "REGISTER_ITEM", boundAgentLabel, suggestedHandle, preview, riskLevel: "GUARDED", ct: ct).ConfigureAwait(false);
+
+            return (false, new
+            {
+                approval_id = decision.ApprovalId,
+                decision = decision.Decision.ToString(),
+                handle = suggestedHandle,
+                category,
+                saved_keys = decision.UserInputs?.Keys.ToList() ?? []
+            });
         }
 
         if (toolName == "keylocker_request_approval")

@@ -20,8 +20,9 @@ public static class McpConfigRegistrar
         string home = userProfileDir ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var candidates = new (string Id, string Name, string MarkerDir, string ConfigRel)[]
         {
+            ("antigravity", "Antigravity / Gemini", Path.Combine(home, ".gemini", "antigravity"), Path.Combine(".gemini", "antigravity", "mcp_config.json")),
+            ("antigravity-ide", "Antigravity IDE", Path.Combine(home, ".gemini", "antigravity-ide"), Path.Combine(".gemini", "antigravity-ide", "mcp_config.json")),
             ("cursor", "Cursor", Path.Combine(home, ".cursor"), Path.Combine(".cursor", "mcp.json")),
-            ("antigravity", "Antigravity / Gemini", Path.Combine(home, ".gemini"), Path.Combine(".gemini", "antigravity", "mcp_config.json")),
             ("claude", "Claude Code", Path.Combine(home, ".claude"), Path.Combine(".claude", "mcp.json")),
             ("opencode", "OpenCode", Path.Combine(home, ".config", "opencode"), Path.Combine(".config", "opencode", "mcp.json"))
         };
