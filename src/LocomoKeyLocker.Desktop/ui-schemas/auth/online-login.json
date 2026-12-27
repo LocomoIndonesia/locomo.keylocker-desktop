@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "auth.online_login",
+  "title": "Masuk dengan Akun locomo.id",
+  "subtitle": "Khusus pengguna yang sudah terdaftar di locomo.id. Password akun Anda terpisah dari Master Passphrase lokal.",
+  "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
+  "fields": [
+    { "id": "email", "type": "text", "label": "Email locomo.id", "placeholder": "nama@domain.com", "required": true },
+    { "id": "locomo_password", "type": "password", "label": "Password Akun locomo.id", "placeholder": "Password akun online locomo.id", "required": true },
+    { "id": "local_master_passphrase", "type": "password", "label": "Master Passphrase Brankas Lokal (min. 12 karakter)", "placeholder": "Untuk membuat atau membuka brankas di perangkat ini", "required": true }
+  ],
+  "actions": [
+    { "id": "navigate", "label": "Buat Akun Baru", "style": "secondary", "require_grace": false, "target_schema": "auth.first_run" },
+    { "id": "login_activate", "label": "Masuk & Aktifkan", "style": "primary", "require_grace": false }
+  ]
+}

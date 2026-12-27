@@ -29,6 +29,7 @@ public sealed class BridgeActionHandler
     {
         "navigate",
         "register_activate",
+        "login_activate",
         "unlock_vault",
         "unlock_windows_hello",
         "lock_vault",
@@ -146,6 +147,50 @@ public sealed class BridgeActionHandler
                 var session = VaultSession.CreateNew(_vaultPath, localMasterPass, _kdfParamsOverride);
                 _setSession(session);
                 return LoadSchemaResponse("vault.dashboard", "Aktivasi berhasil & brankas lokal dibuat.");
+            }
+
+            case "login_activate":
+            {
+                string email = GetString(payload, "email") ?? "";
+                string locomoPass = GetString(payload, "locomo_password") ?? "";
+                string localMasterPass = GetString(payload, "local_master_passphrase") ?? "";
+
+                var act = await _activationClient.LoginAndActivateAsync(email, locomoPass, ct).ConfigureAwait(false);
+                if (!act.Ok || string.IsNullOrEmpty(act.ActivationToken))
+                    return new BridgeResponse(false, "login_failed", act.Message);
+
+                _saveActivationToken?.Invoke("locomo.id.activation", act.ActivationToken);
+
+                var existingSession = _getSession();
+                if (existingSession is not null)
+                {
+                    if (!string.IsNullOrEmpty(localMasterPass))
+                    {
+                        try
+                        {
+                            existingSession.Unlock(localMasterPass);
+                            return LoadSchemaResponse("vault.dashboard", $"Selamat datang kembali, {act.AccountEmail}. Brankas terbuka.");
+                        }
+                        catch (CryptoError)
+                        {
+                            return new BridgeResponse(false, "unlock_failed", "Login locomo.id sukses, tetapi Master Passphrase lokal salah.");
+                        }
+                    }
+                    return LoadSchemaResponse("auth.login", $"Login locomo.id sukses ({act.AccountEmail}). Silakan buka brankas lokal.");
+                }
+
+                try
+                {
+                    EnvelopeCrypto.ValidatePassphraseStrength(localMasterPass);
+                }
+                catch (WeakPassphraseError ex)
+                {
+                    return new BridgeResponse(false, "weak_passphrase", ex.Message);
+                }
+
+                var newSession = VaultSession.CreateNew(_vaultPath, localMasterPass, _kdfParamsOverride);
+                _setSession(newSession);
+                return LoadSchemaResponse("vault.dashboard", $"Login locomo.id berhasil ({act.AccountEmail}) & brankas lokal dibuat.");
             }
 
             case "unlock_vault":

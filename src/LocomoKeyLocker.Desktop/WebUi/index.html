@@ -4,21 +4,45 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'self';" />
   <title>Locomo KeyLocker Desktop</title>
+  <link rel="icon" href="favicon.ico" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <div class="ambient"></div>
   <div id="app" class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="dot"></span>
-        <span id="view-title">Locomo KeyLocker</span>
+    <div class="card">
+      <header class="topbar">
+        <div class="brand">
+          <img class="brand-logo" src="favicon.ico" alt="locomo.id" />
+          <div class="brand-text">
+            <span id="view-title" class="title">Locomo KeyLocker</span>
+            <span id="view-subtitle" class="subtitle"></span>
+          </div>
+        </div>
+        <span id="risk-badge" class="badge hidden"></span>
+      </header>
+
+      <div id="auth-tabs" class="tabs hidden">
+        <button id="tab-register" type="button" class="tab">Daftar Baru</button>
+        <button id="tab-login" type="button" class="tab">Masuk locomo.id</button>
       </div>
-      <span id="risk-badge" class="badge hidden"></span>
-    </header>
-    <p id="view-subtitle" class="subtitle"></p>
-    <main id="fields-container" class="fields"></main>
-    <footer id="actions-container" class="actions"></footer>
-    <div id="status-bar" class="status hidden"></div>
+
+      <div id="feature-pills" class="pills hidden">
+        <span class="pill">100% Lokal &amp; Terenkripsi</span>
+        <span class="pill">Zero-Exposure AI</span>
+        <span class="pill">Offline Ready</span>
+        <span class="pill">MCP Native</span>
+      </div>
+
+      <main id="fields-container" class="fields"></main>
+      <div id="strength-wrap" class="strength hidden">
+        <div class="strength-track"><div id="strength-bar" class="strength-bar"></div></div>
+        <span id="strength-label" class="strength-label"></span>
+      </div>
+
+      <div id="status-bar" class="status hidden"></div>
+      <footer id="actions-container" class="actions"></footer>
+    </div>
   </div>
   <script src="renderer.js"></script>
 </body>

@@ -7,12 +7,17 @@
     {
       "id": "auth.first_run",
       "path": "auth/first-run.json",
-      "sha256": "c0616da0be84cbcf227435dc75d61c1e1e1259a4fa8826cf9899db388b05ee21"
+      "sha256": "3889d55eb1c520df36f97e08cffcb396406c746ed51be2f9c7770199eafbd956"
     },
     {
       "id": "auth.login",
       "path": "auth/login.json",
       "sha256": "3819abacbb69364d3b6d89ba05789ee2391897d5bfaae71fc3c986642acd472f"
+    },
+    {
+      "id": "auth.online_login",
+      "path": "auth/online-login.json",
+      "sha256": "12e6abcff76c82fc0361bf058da55f3006aeb0468a2cb86278395adb80ebb22f"
     },
     {
       "id": "hitl.on_demand",

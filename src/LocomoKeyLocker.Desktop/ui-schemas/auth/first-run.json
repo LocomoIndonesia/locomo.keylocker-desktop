@@ -1,19 +1,19 @@
 {
   "schema_version": "1.0",
   "schema_id": "auth.first_run",
-  "title": "Selamat Datang di Locomo KeyLocker",
-  "subtitle": "Gratis dengan aktivasi sekali online akun locomo.id — data rahasia tetap 100% lokal di perangkat Anda.",
+  "title": "Locomo KeyLocker Desktop",
+  "subtitle": "Aktivasi gratis sekali dengan akun locomo.id — seluruh rahasia tetap 100% lokal & offline di perangkat Anda.",
   "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
   "fields": [
-    { "type": "code_readonly", "bind": "ecosystem_summary", "label": "Ekosistem Locomo" },
-    { "id": "full_name", "type": "text", "label": "Nama Lengkap", "required": true },
-    { "id": "email", "type": "text", "label": "Email locomo.id", "required": true },
-    { "id": "locomo_password", "type": "password", "label": "Password Akun locomo.id", "required": true },
-    { "id": "local_master_passphrase", "type": "password", "label": "Master Passphrase Brankas Lokal (terpisah)", "required": true },
-    { "id": "enable_windows_hello", "type": "checkbox", "label": "Aktifkan Windows Hello (PIN / Sidik Jari)" },
-    { "id": "accept_tos", "type": "checkbox", "label": "Saya menyetujui Ketentuan Penggunaan (ToS) & Kontrak Privasi", "required": true }
+    { "id": "full_name", "type": "text", "label": "Nama Lengkap", "placeholder": "Contoh: Ronald Poetra", "required": true },
+    { "id": "email", "type": "text", "label": "Email locomo.id", "placeholder": "nama@domain.com", "required": true },
+    { "id": "locomo_password", "type": "password", "label": "Password Akun locomo.id", "placeholder": "Password untuk akun online locomo.id", "required": true },
+    { "id": "local_master_passphrase", "type": "password", "label": "Master Passphrase Brankas Lokal (terpisah, min. 12 karakter)", "placeholder": "Hanya disimpan lokal — tidak pernah dikirim ke server", "required": true },
+    { "id": "enable_windows_hello", "type": "checkbox", "label": "Aktifkan Windows Hello (PIN / Sidik Jari) untuk akses cepat" },
+    { "id": "accept_tos", "type": "checkbox", "label": "Saya memahami & menyetujui Ketentuan Penggunaan (ToS) serta Kontrak Privasi Locomo.id", "required": true }
   ],
   "actions": [
+    { "id": "navigate", "label": "Sudah Punya Akun? Masuk", "style": "secondary", "require_grace": false, "target_schema": "auth.online_login" },
     { "id": "register_activate", "label": "Daftar & Aktifkan", "style": "primary", "require_grace": false }
   ]
 }

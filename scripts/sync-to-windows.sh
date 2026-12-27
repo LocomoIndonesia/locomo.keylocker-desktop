@@ -13,6 +13,7 @@ if command -v rsync >/dev/null 2>&1; then
     --exclude='.vs/' \
     --exclude='bin/' \
     --exclude='obj/' \
+    --exclude='dist/' \
     --exclude='TestResults/' \
     --exclude='*.user' \
     --exclude='*.lklvault' \

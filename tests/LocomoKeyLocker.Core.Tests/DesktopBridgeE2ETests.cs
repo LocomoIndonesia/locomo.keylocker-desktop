@@ -128,6 +128,15 @@ public class DesktopBridgeE2ETests
             Assert.False(session.IsUnlocked);
             Assert.True(clipboardCleared);
             Assert.Equal(ApprovalDecision.Revoked, (await pending2).Decision);
+
+            // 7. Existing locomo.id user login_activate unlocks existing vault
+            var loginResp = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "login_activate",
+                Payload = new { email = "dev@locomo.id", locomo_password = "locomo-pw-dummy", local_master_passphrase = "Strong-Local-Pass-2026!" }
+            }));
+            Assert.True(loginResp.Ok);
+            Assert.True(session.IsUnlocked);
         }
         finally
         {

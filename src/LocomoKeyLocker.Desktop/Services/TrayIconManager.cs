@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Windows;
 using System.Windows.Controls;
 using Hardcodet.Wpf.TaskbarNotification;
@@ -7,6 +8,7 @@ namespace LocomoKeyLocker.Desktop.Services;
 public sealed class TrayIconManager : IDisposable
 {
     private readonly TaskbarIcon _icon;
+    private readonly Icon? _appIcon;
 
     public TrayIconManager(
         Action onOpenDashboard,
@@ -39,12 +41,27 @@ public sealed class TrayIconManager : IDisposable
         exitItem.Click += (_, _) => onExit();
         menu.Items.Add(exitItem);
 
+        _appIcon = TryLoadAppIcon();
         _icon = new TaskbarIcon
         {
+            Icon = _appIcon,
             ToolTipText = "Locomo KeyLocker Desktop — Locked",
             ContextMenu = menu
         };
         _icon.TrayMouseDoubleClick += (_, _) => onOpenDashboard();
+    }
+
+    private static Icon? TryLoadAppIcon()
+    {
+        try
+        {
+            var info = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico"));
+            return info?.Stream is not null ? new Icon(info.Stream) : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public void UpdateStatus(string stateLabel, bool isUnlocked, int pendingHitl)
@@ -53,5 +70,9 @@ public sealed class TrayIconManager : IDisposable
         _icon.ToolTipText = $"Locomo KeyLocker — {stateLabel}{(isUnlocked ? " (Unlocked)" : " (Locked)")}{badge}";
     }
 
-    public void Dispose() => _icon.Dispose();
+    public void Dispose()
+    {
+        _icon.Dispose();
+        _appIcon?.Dispose();
+    }
 }
