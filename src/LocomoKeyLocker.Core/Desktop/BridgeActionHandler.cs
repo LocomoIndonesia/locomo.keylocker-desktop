@@ -243,10 +243,9 @@ public sealed class BridgeActionHandler
                 string name = GetString(payload, "name") ?? "";
                 string handle = GetString(payload, "handle") ?? "";
                 string rawUrls = GetString(payload, "allowed_base_urls") ?? "";
-                string secretVal = GetString(payload, "secret_value") ?? "";
 
-                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(handle) || string.IsNullOrEmpty(secretVal))
-                    return new BridgeResponse(false, "validation_error", "Nama, handle, dan nilai rahasia wajib diisi.");
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(handle))
+                    return new BridgeResponse(false, "validation_error", "Nama item dan handle simbolik wajib diisi.");
 
                 var urls = rawUrls
                     .Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -266,6 +265,27 @@ public sealed class BridgeActionHandler
                     }
                 }
 
+                var metaKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "category", "name", "handle", "allowed_base_urls", "schema_id", "approval_id"
+                };
+
+                var secretValues = new Dictionary<string, string>(StringComparer.Ordinal);
+                if (payload is not null)
+                {
+                    foreach (var kv in payload)
+                    {
+                        if (metaKeys.Contains(kv.Key))
+                            continue;
+                        string? val = GetString(payload, kv.Key);
+                        if (!string.IsNullOrWhiteSpace(val))
+                            secretValues[kv.Key] = val;
+                    }
+                }
+
+                if (secretValues.Count == 0)
+                    return new BridgeResponse(false, "validation_error", "Isi minimal satu field kredensial/konfigurasi sebelum menyimpan.");
+
                 var sec = session.ListSections().FirstOrDefault(s => string.Equals(s.Category, category, StringComparison.OrdinalIgnoreCase));
                 string sectionId = string.IsNullOrEmpty(sec.SectionId)
                     ? session.AddSection(category.ToUpperInvariant(), category).SectionId
@@ -276,10 +296,10 @@ public sealed class BridgeActionHandler
                     handle.Trim(),
                     name.Trim(),
                     category,
-                    new Dictionary<string, string> { ["api_key"] = secretVal },
+                    secretValues,
                     urls);
 
-                return LoadSchemaResponse("vault.dashboard", $"Item '{handle}' tersimpan terenkripsi.");
+                return LoadSchemaResponse("vault.dashboard", $"Item '{handle}' ({category}) tersimpan terenkripsi.");
             }
 
             case "rekey_item":

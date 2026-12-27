@@ -104,7 +104,19 @@ public class DesktopBridgeE2ETests
             Assert.True(saveOk.Ok);
             Assert.Single(session!.ListRefs());
 
-            // 4b. rekey_item missing handle & weak rotate_passphrase return structured errors (no throw)
+            // 4b. SMTP item saves its real category-specific fields (host, port, username, password, tls_mode)
+            var smtpOk = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "save_item",
+                Payload = new { category = "smtp", name = "Mail Prod", handle = "lkl://app/smtp", host = "smtp.example.com", port = "587", tls_mode = "starttls", username = "mailer@example.com", password = "dummy-smtp-pass" }
+            }));
+            Assert.True(smtpOk.Ok);
+            var smtpSecrets = session.GetItemSecrets("lkl://app/smtp");
+            Assert.Equal("smtp.example.com", smtpSecrets["host"]);
+            Assert.Equal("587", smtpSecrets["port"]);
+            Assert.Equal("starttls", smtpSecrets["tls_mode"]);
+
+            // 4c. rekey_item missing handle & weak rotate_passphrase return structured errors (no throw)
             var badRekey = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "rekey_item", Payload = new { handle = "lkl://missing" } }));
             Assert.False(badRekey.Ok);
             Assert.Equal("handle_not_found", badRekey.Event);

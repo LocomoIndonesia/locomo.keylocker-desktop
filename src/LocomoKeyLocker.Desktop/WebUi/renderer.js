@@ -1,6 +1,9 @@
 (function () {
   "use strict";
 
+  const appFrameEl = document.getElementById("app");
+  const sidebarEl = document.getElementById("sidebar");
+  const cardLogoEl = document.getElementById("card-logo");
   const titleEl = document.getElementById("view-title");
   const subtitleEl = document.getElementById("view-subtitle");
   const riskBadgeEl = document.getElementById("risk-badge");
@@ -14,11 +17,23 @@
   const strengthLabelEl = document.getElementById("strength-label");
   const actionsEl = document.getElementById("actions-container");
   const statusEl = document.getElementById("status-bar");
+  const navLockBtn = document.getElementById("nav-lock");
+  const navPanicBtn = document.getElementById("nav-panic");
+  const navButtons = Array.prototype.slice.call(document.querySelectorAll(".nav-item[data-nav]"));
 
   let activeSchemaId = null;
   let activeContext = {};
   let fieldInputs = {};
+  let fieldMeta = [];
   let graceTimers = [];
+
+  const HIDE_SIDEBAR_SCHEMAS = new Set([
+    "auth.first_run",
+    "auth.online_login",
+    "auth.login",
+    "vault.quick_search",
+    "hitl.on_demand"
+  ]);
 
   function clearGraceTimers() {
     graceTimers.forEach(function (tid) { clearTimeout(tid); });
@@ -53,8 +68,7 @@
     if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1;
     if (/[0-9]/.test(value) || /[^A-Za-z0-9]/.test(value)) score += 1;
 
-    const pct = Math.min(100, score * 20);
-    strengthBarEl.style.width = pct + "%";
+    strengthBarEl.style.width = Math.min(100, score * 20) + "%";
     if (score <= 2) {
       strengthBarEl.style.background = "#ef4444";
       strengthLabelEl.textContent = "Lemah";
@@ -70,15 +84,34 @@
     }
   }
 
+  function evaluateVisibleWhen() {
+    for (let pass = 0; pass < 2; pass++) {
+      fieldMeta.forEach(function (entry) {
+        const vw = entry.spec.visible_when;
+        if (!vw || !vw.field) return;
+        const parentEntry = fieldMeta.find(function (m) { return m.spec.id === vw.field; });
+        if (parentEntry && parentEntry.element.classList.contains("hidden")) {
+          entry.element.classList.add("hidden");
+          return;
+        }
+        const ctrl = fieldInputs[vw.field];
+        const currentVal = ctrl ? (ctrl.type === "checkbox" ? String(ctrl.checked) : String(ctrl.value || "")) : "";
+        const allowed = Array.isArray(vw.equals) ? vw.equals : [];
+        entry.element.classList.toggle("hidden", allowed.indexOf(currentVal) < 0);
+      });
+    }
+  }
+
   function postAction(actionId, targetSchema) {
     const payload = {};
-    Object.keys(fieldInputs).forEach(function (key) {
-      const inp = fieldInputs[key];
-      payload[key] = inp.type === "checkbox" ? Boolean(inp.checked) : String(inp.value || "");
+    fieldMeta.forEach(function (entry) {
+      const id = entry.spec.id;
+      if (!id || entry.element.classList.contains("hidden")) return;
+      const inp = fieldInputs[id];
+      if (!inp) return;
+      payload[id] = inp.type === "checkbox" ? Boolean(inp.checked) : String(inp.value || "");
     });
-    if (targetSchema) {
-      payload.schema_id = targetSchema;
-    }
+    if (targetSchema) payload.schema_id = targetSchema;
     if (activeContext && activeContext.approval_id) {
       payload.approval_id = String(activeContext.approval_id);
     }
@@ -103,14 +136,32 @@
 
   tabRegisterBtn.addEventListener("click", function () { navigateTo("auth.first_run"); });
   tabLoginBtn.addEventListener("click", function () { navigateTo("auth.online_login"); });
+  navLockBtn.addEventListener("click", function () { postAction("lock_vault", null); });
+  navPanicBtn.addEventListener("click", function () { postAction("panic_lock", null); });
+  navButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      navigateTo(btn.getAttribute("data-nav"));
+    });
+  });
 
   function renderSchema(schema, context, clickGuardMs) {
     clearGraceTimers();
     activeSchemaId = schema.schema_id || null;
     activeContext = context || {};
     fieldInputs = {};
+    fieldMeta = [];
+
     titleEl.textContent = schema.title || "Locomo KeyLocker";
     subtitleEl.textContent = schema.subtitle || "";
+
+    const showSidebar = !HIDE_SIDEBAR_SCHEMAS.has(activeSchemaId || "");
+    sidebarEl.classList.toggle("hidden", !showSidebar);
+    cardLogoEl.classList.toggle("hidden", showSidebar);
+    appFrameEl.classList.toggle("auth-mode", !showSidebar);
+
+    navButtons.forEach(function (btn) {
+      btn.classList.toggle("active", btn.getAttribute("data-nav") === activeSchemaId);
+    });
 
     const isOnboarding = activeSchemaId === "auth.first_run" || activeSchemaId === "auth.online_login";
     authTabsEl.classList.toggle("hidden", !isOnboarding);
@@ -128,14 +179,15 @@
       riskBadgeEl.className = "badge hidden";
     }
 
-    const halfWidthIds = new Set(["full_name", "email", "name", "handle"]);
+    const defaultHalfIds = new Set(["full_name", "email", "name", "handle"]);
 
     clearChildren(fieldsEl);
     (schema.fields || []).forEach(function (f) {
       if (f.show_if && !activeContext[f.show_if]) return;
 
       const wrap = document.createElement("div");
-      wrap.className = "field" + (f.id && halfWidthIds.has(f.id) ? " half" : "");
+      const isHalf = f.half === true || (f.id && defaultHalfIds.has(f.id));
+      wrap.className = "field" + (isHalf ? " half" : "");
 
       if (f.type === "checkbox") {
         const row = document.createElement("label");
@@ -167,6 +219,7 @@
             o.textContent = opt;
             sel.appendChild(o);
           });
+          sel.addEventListener("change", evaluateVisibleWhen);
           wrap.appendChild(sel);
           if (f.id) fieldInputs[f.id] = sel;
         } else if (f.type === "textarea") {
@@ -189,8 +242,12 @@
           if (f.id) fieldInputs[f.id] = inp;
         }
       }
+
+      fieldMeta.push({ spec: f, element: wrap });
       fieldsEl.appendChild(wrap);
     });
+
+    evaluateVisibleWhen();
 
     clearChildren(actionsEl);
     const graceMs = Number(clickGuardMs || 0);
@@ -203,9 +260,7 @@
       }
       if (a.require_grace && graceMs > 0) {
         btn.disabled = true;
-        const tid = setTimeout(function () {
-          btn.disabled = false;
-        }, graceMs);
+        const tid = setTimeout(function () { btn.disabled = false; }, graceMs);
         graceTimers.push(tid);
       }
       btn.addEventListener("click", function () {
@@ -213,6 +268,7 @@
       });
       actionsEl.appendChild(btn);
     });
+
     setStatus("", null);
   }
 

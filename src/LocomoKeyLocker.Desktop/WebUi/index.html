@@ -9,39 +9,65 @@
 </head>
 <body>
   <div class="ambient"></div>
-  <div id="app" class="shell">
-    <div class="card">
-      <header class="topbar">
-        <div class="brand">
-          <img class="brand-logo" src="favicon.ico" alt="locomo.id" />
-          <div class="brand-text">
-            <span id="view-title" class="title">Locomo KeyLocker</span>
-            <span id="view-subtitle" class="subtitle"></span>
-          </div>
+  <div id="app" class="app-frame">
+    <aside id="sidebar" class="sidebar hidden">
+      <div class="sidebar-brand">
+        <img class="brand-logo sm" src="favicon.ico" alt="locomo.id" />
+        <div class="sidebar-brand-text">
+          <strong>KeyLocker</strong>
+          <span>Zero-Exposure Vault</span>
         </div>
-        <span id="risk-badge" class="badge hidden"></span>
-      </header>
-
-      <div id="auth-tabs" class="tabs hidden">
-        <button id="tab-register" type="button" class="tab">Daftar Baru</button>
-        <button id="tab-login" type="button" class="tab">Masuk locomo.id</button>
       </div>
 
-      <div id="feature-pills" class="pills hidden">
-        <span class="pill">100% Lokal &amp; Terenkripsi</span>
-        <span class="pill">Zero-Exposure AI</span>
-        <span class="pill">Offline Ready</span>
-        <span class="pill">MCP Native</span>
-      </div>
+      <nav class="nav-group">
+        <div class="nav-label">Menu Brankas</div>
+        <button type="button" class="nav-item" data-nav="vault.dashboard">Dashboard</button>
+        <button type="button" class="nav-item" data-nav="vault.item_form">+ Tambah Rahasia</button>
+        <button type="button" class="nav-item" data-nav="settings.mcp_connect">1-Click MCP</button>
+        <button type="button" class="nav-item" data-nav="settings.security">Keamanan</button>
+      </nav>
 
-      <main id="fields-container" class="fields"></main>
-      <div id="strength-wrap" class="strength hidden">
-        <div class="strength-track"><div id="strength-bar" class="strength-bar"></div></div>
-        <span id="strength-label" class="strength-label"></span>
+      <div class="sidebar-footer">
+        <button id="nav-lock" type="button" class="nav-item subtle">Kunci Brankas</button>
+        <button id="nav-panic" type="button" class="nav-item danger-soft">Panic Lock</button>
       </div>
+    </aside>
 
-      <div id="status-bar" class="status hidden"></div>
-      <footer id="actions-container" class="actions"></footer>
+    <div class="shell">
+      <div class="card">
+        <header class="topbar">
+          <div class="brand">
+            <img id="card-logo" class="brand-logo" src="favicon.ico" alt="locomo.id" />
+            <div class="brand-text">
+              <span id="view-title" class="title">Locomo KeyLocker</span>
+              <span id="view-subtitle" class="subtitle"></span>
+            </div>
+          </div>
+          <span id="risk-badge" class="badge hidden"></span>
+        </header>
+
+        <div id="auth-tabs" class="tabs hidden">
+          <button id="tab-register" type="button" class="tab">Daftar Baru</button>
+          <button id="tab-login" type="button" class="tab">Masuk locomo.id</button>
+        </div>
+
+        <div id="feature-pills" class="pills hidden">
+          <span class="pill">100% Lokal &amp; Terenkripsi</span>
+          <span class="pill">Zero-Exposure AI</span>
+          <span class="pill">Offline Ready</span>
+          <span class="pill">MCP Native</span>
+        </div>
+
+        <main id="fields-container" class="fields"></main>
+
+        <div id="strength-wrap" class="strength hidden">
+          <div class="strength-track"><div id="strength-bar" class="strength-bar"></div></div>
+          <span id="strength-label" class="strength-label"></span>
+        </div>
+
+        <div id="status-bar" class="status hidden"></div>
+        <footer id="actions-container" class="actions"></footer>
+      </div>
     </div>
   </div>
   <script src="renderer.js"></script>

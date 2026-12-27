@@ -76,6 +76,15 @@ public sealed class UiWindowSpec
     public int ClickGuardMs { get; set; }
 }
 
+public sealed class UiVisibleWhen
+{
+    [JsonPropertyName("field")]
+    public string Field { get; set; } = "";
+
+    [JsonPropertyName("equals")]
+    public List<string> EqualsValues { get; set; } = [];
+}
+
 public sealed class UiFieldSpec
 {
     [JsonPropertyName("id")]
@@ -96,8 +105,14 @@ public sealed class UiFieldSpec
     [JsonPropertyName("required")]
     public bool Required { get; set; }
 
+    [JsonPropertyName("half")]
+    public bool Half { get; set; }
+
     [JsonPropertyName("show_if")]
     public string? ShowIf { get; set; }
+
+    [JsonPropertyName("visible_when")]
+    public UiVisibleWhen? VisibleWhen { get; set; }
 
     [JsonPropertyName("options")]
     public List<string>? Options { get; set; }

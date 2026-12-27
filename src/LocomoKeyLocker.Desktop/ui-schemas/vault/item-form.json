@@ -2,16 +2,47 @@
   "schema_version": "1.0",
   "schema_id": "vault.item_form",
   "title": "Tambah / Edit Rahasia",
-  "subtitle": "Kredensial API & MCP wajib memiliki Base-URL Pinning.",
+  "subtitle": "Form menyesuaikan otomatis sesuai kategori. Kredensial API & MCP wajib Base-URL Pinning.",
   "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
   "fields": [
     { "id": "category", "type": "select", "label": "Kategori / Section", "options": ["api", "mcp", "api_key", "login", "ssh_vps", "ssh_cpanel", "ftp", "database", "smtp", "secret_file", "custom"] },
-    { "id": "name", "type": "text", "label": "Nama Item", "required": true },
-    { "id": "handle", "type": "text", "label": "Handle Simbolik", "placeholder": "lkl://project/service", "required": true },
-    { "id": "allowed_base_urls", "type": "text", "label": "Main URL / Base-URL Pin (wajib utk API/MCP)", "placeholder": "https://api.example.com/v1" },
-    { "id": "secret_value", "type": "password", "label": "Nilai Rahasia", "required": true }
+    { "id": "name", "type": "text", "label": "Nama Item", "placeholder": "Contoh: OpenAI Prod / VPS Utama", "half": true, "required": true },
+    { "id": "handle", "type": "text", "label": "Handle Simbolik", "placeholder": "lkl://project/service", "half": true, "required": true },
+
+    { "id": "allowed_base_urls", "type": "text", "label": "Main URL / Base-URL Pin (Wajib HTTPS)", "placeholder": "https://api.example.com/v1", "visible_when": { "field": "category", "equals": ["api", "mcp", "api_key"] } },
+    { "id": "auth_scheme", "type": "select", "label": "Metode Autentikasi", "options": ["bearer", "header", "basic"], "half": true, "visible_when": { "field": "category", "equals": ["api", "mcp"] } },
+    { "id": "method_policy", "type": "select", "label": "Kebijakan Method HTTP", "options": ["get_auto_post_hitl", "all_hitl", "get_only"], "half": true, "visible_when": { "field": "category", "equals": ["api"] } },
+    { "id": "auth_header_name", "type": "text", "label": "Nama Header Auth (mis. X-API-Key)", "placeholder": "X-API-Key", "half": true, "visible_when": { "field": "auth_scheme", "equals": ["header"] } },
+    { "id": "allowed_tools", "type": "text", "label": "Tool Allowlist (pisahkan koma, opsional)", "placeholder": "SearchRegistryTool, SearchDocsTool", "visible_when": { "field": "category", "equals": ["mcp"] } },
+    { "id": "service_name", "type": "text", "label": "Nama Layanan", "placeholder": "Stripe / Cloudflare / Gemini", "half": true, "visible_when": { "field": "category", "equals": ["api_key"] } },
+    { "id": "expires_at", "type": "text", "label": "Catatan Kedaluwarsa (opsional)", "placeholder": "2027-06-30", "half": true, "visible_when": { "field": "category", "equals": ["api_key"] } },
+    { "id": "api_key", "type": "password", "label": "API Key / Token Rahasia", "placeholder": "Disimpan terenkripsi AES-256-GCM", "visible_when": { "field": "category", "equals": ["api", "mcp", "api_key"] } },
+
+    { "id": "login_url", "type": "text", "label": "URL Login", "placeholder": "https://portal.example.com/login", "visible_when": { "field": "category", "equals": ["login"] } },
+    { "id": "totp_note", "type": "text", "label": "Catatan 2FA / TOTP (opsional)", "placeholder": "Authenticator / backup codes note", "visible_when": { "field": "category", "equals": ["login"] } },
+
+    { "id": "protocol", "type": "select", "label": "Protokol Transfer", "options": ["ftps", "sftp", "ftp"], "half": true, "visible_when": { "field": "category", "equals": ["ftp"] } },
+    { "id": "engine", "type": "select", "label": "Engine Database", "options": ["postgresql", "mysql", "sqlserver", "sqlite"], "half": true, "visible_when": { "field": "category", "equals": ["database"] } },
+    { "id": "tls_mode", "type": "select", "label": "Mode TLS/SSL", "options": ["starttls", "ssl", "none"], "half": true, "visible_when": { "field": "category", "equals": ["smtp"] } },
+    { "id": "auth_method", "type": "select", "label": "Metode Auth SSH", "options": ["private_key", "password", "openssh_ca"], "half": true, "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel"] } },
+
+    { "id": "host", "type": "text", "label": "Host / IP Server", "placeholder": "103.x.x.x atau mail.domain.com", "half": true, "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel", "ftp", "database", "smtp"] } },
+    { "id": "port", "type": "text", "label": "Port", "placeholder": "22 / 21 / 5432 / 587", "half": true, "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel", "ftp", "database", "smtp"] } },
+    { "id": "db_name", "type": "text", "label": "Nama Database", "placeholder": "app_production", "half": true, "visible_when": { "field": "category", "equals": ["database"] } },
+    { "id": "access_mode", "type": "select", "label": "Hak Akses Default", "options": ["readonly", "readwrite"], "half": true, "visible_when": { "field": "category", "equals": ["database"] } },
+    { "id": "from_email", "type": "text", "label": "Email Pengirim Default", "placeholder": "noreply@domain.com", "half": true, "visible_when": { "field": "category", "equals": ["smtp"] } },
+    { "id": "remote_root", "type": "text", "label": "Direktori Target Remote", "placeholder": "/home/user/public_html", "half": true, "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel", "ftp"] } },
+    { "id": "policy_profile", "type": "select", "label": "Profil Guardrail SSH", "options": ["readonly_diag", "guarded_prod", "free_dev"], "half": true, "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel"] } },
+
+    { "id": "username", "type": "text", "label": "Username / Akun", "placeholder": "root / admin / email", "half": true, "visible_when": { "field": "category", "equals": ["login", "ssh_vps", "ssh_cpanel", "ftp", "database", "smtp"] } },
+    { "id": "password", "type": "password", "label": "Password / App Password", "placeholder": "Masukkan password...", "half": true, "visible_when": { "field": "category", "equals": ["login", "ssh_vps", "ssh_cpanel", "ftp", "database", "smtp"] } },
+    { "id": "private_key", "type": "textarea", "label": "Private Key PEM (opsional utk SSH key)", "placeholder": "-----BEGIN OPENSSH PRIVATE KEY-----", "visible_when": { "field": "category", "equals": ["ssh_vps", "ssh_cpanel"] } },
+
+    { "id": "file_type", "type": "select", "label": "Tipe File Rahasia", "options": [".env", "appsettings.json", "web.config", "config.php", "config.ini", ".pem"], "half": true, "visible_when": { "field": "category", "equals": ["secret_file"] } },
+    { "id": "file_content", "type": "textarea", "label": "Isi File / Catatan Rahasia", "placeholder": "KEY=VALUE atau konten config...", "visible_when": { "field": "category", "equals": ["secret_file", "custom"] } }
   ],
   "actions": [
+    { "id": "navigate", "label": "Batal", "style": "secondary", "require_grace": false, "target_schema": "vault.dashboard" },
     { "id": "save_item", "label": "Simpan Terenkripsi", "style": "primary", "require_grace": false }
   ]
 }
