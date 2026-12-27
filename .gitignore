@@ -1,0 +1,25 @@
+# Build outputs
+bin/
+obj/
+TestResults/
+.vs/
+*.user
+*.suo
+*.cache
+
+# Local secrets & vaults (NEVER commit)
+*.lklvault
+*.lklvault.tmp
+*.lklvault.bak.*
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Private core engine files (Open-Core split: kept locally & in VS 2022 mirror, excluded from public Git)
+src/LocomoKeyLocker.Core/Crypto/ChunkedStreamCrypto.cs
+src/LocomoKeyLocker.Core/Crypto/DeviceKeyManager.cs
+src/LocomoKeyLocker.Core/Vault/VaultSession.cs
+src/LocomoKeyLocker.Core/Security/DlpScrubber.cs
+tests/LocomoKeyLocker.Core.Tests/Vectors/python_crypto_vector.json
