@@ -23,6 +23,7 @@ public partial class App : Application
     private MainHostWindow? _mainWindow;
     private FloatingHostWindow? _floatingWindow;
     private SchemaLoader? _schemaLoader;
+    private BridgeActionHandler? _bridgeHandler;
     private DesktopBridgeRouter? _bridgeRouter;
     private VaultSession? _vaultSession;
     private SecretHttpProxy? _httpProxy;
@@ -69,6 +70,7 @@ public partial class App : Application
                 string schemaId = string.Equals(req.ActionType, "REGISTER_ITEM", StringComparison.OrdinalIgnoreCase)
                     ? "hitl.register_item"
                     : "hitl.on_demand";
+                bool isLocked = !(_vaultSession?.IsUnlocked ?? false);
                 ShowFloatingSchema(schemaId, new Dictionary<string, object?>
                 {
                     ["approval_id"] = req.ApprovalId,
@@ -77,7 +79,10 @@ public partial class App : Application
                     ["handle"] = req.TargetHandle,
                     ["command_preview"] = req.CommandPreview,
                     ["script_sha256"] = req.ScriptSha256 ?? "-",
-                    ["vault_locked"] = !(_vaultSession?.IsUnlocked ?? false)
+                    ["vault_locked"] = isLocked,
+                    ["vault_status"] = isLocked
+                        ? "Terkunci — isi Master Passphrase di bawah untuk simpan"
+                        : "Terbuka (AES-256-GCM)"
                 });
             });
         });
@@ -108,6 +113,7 @@ public partial class App : Application
             verifyWindowsHello: () => WindowsHelloService.RequestVerificationAsync("Konfirmasi identitas untuk membuka Locomo KeyLocker"),
             onClearClipboard: () => ClipboardGuard.ClearIfOwned());
 
+        _bridgeHandler = bridgeHandler;
         _bridgeRouter = new DesktopBridgeRouter(bridgeHandler);
         _mainWindow = new MainHostWindow(_schemaLoader, _bridgeRouter);
         _floatingWindow = new FloatingHostWindow(_schemaLoader, _bridgeRouter);
@@ -152,13 +158,24 @@ public partial class App : Application
         }
     }
 
+    private Dictionary<string, object?> MergeWithLiveContext(string schemaId, Dictionary<string, object?>? overrides)
+    {
+        var merged = _bridgeHandler?.BuildContextForSchema(schemaId) ?? new Dictionary<string, object?>();
+        if (overrides is not null)
+        {
+            foreach (var kv in overrides)
+                merged[kv.Key] = kv.Value;
+        }
+        return merged;
+    }
+
     private void ShowMainSchema(string schemaId, Dictionary<string, object?>? context = null)
     {
         if (_mainWindow is null)
             return;
         _mainWindow.Show();
         _mainWindow.Activate();
-        _ = _mainWindow.RenderSchemaAsync(schemaId, context);
+        _ = _mainWindow.RenderSchemaAsync(schemaId, MergeWithLiveContext(schemaId, context));
     }
 
     private void ShowFloatingSchema(string schemaId, Dictionary<string, object?>? context = null)
@@ -167,7 +184,7 @@ public partial class App : Application
             return;
         _floatingWindow.Show();
         _floatingWindow.Activate();
-        _ = _floatingWindow.RenderSchemaAsync(schemaId, context);
+        _ = _floatingWindow.RenderSchemaAsync(schemaId, MergeWithLiveContext(schemaId, context));
     }
 
     private void HandlePanicLock()

@@ -368,8 +368,23 @@ public sealed class BridgeActionHandler
             case "save_and_continue":
             {
                 var session = _getSession();
-                if (session is null || !session.IsUnlocked)
-                    return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci. Buka kunci terlebih dahulu.");
+                if (session is null)
+                    return new BridgeResponse(false, "vault_missing", "Brankas lokal belum dibuat. Buka Locomo KeyLocker dari Tray terlebih dahulu.");
+
+                if (!session.IsUnlocked)
+                {
+                    string? inlinePass = GetString(payload, "master_passphrase");
+                    if (string.IsNullOrWhiteSpace(inlinePass))
+                        return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci. Isi Master Passphrase di bawah atau buka lewat Tray.");
+                    try
+                    {
+                        session.Unlock(inlinePass);
+                    }
+                    catch (CryptoError)
+                    {
+                        return new BridgeResponse(false, "unlock_failed", "Master Passphrase salah.");
+                    }
+                }
 
                 string category = GetString(payload, "category") ?? "custom";
                 string name = GetString(payload, "name") ?? GetString(payload, "handle") ?? "Item Baru";
@@ -379,7 +394,7 @@ public sealed class BridgeActionHandler
 
                 var metaKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "category", "name", "handle", "allowed_base_urls", "schema_id", "approval_id", "config_params_json"
+                    "category", "name", "handle", "allowed_base_urls", "schema_id", "approval_id", "config_params_json", "master_passphrase"
                 };
                 var secretValues = new Dictionary<string, string>(StringComparer.Ordinal);
                 if (payload is not null)
@@ -488,7 +503,7 @@ public sealed class BridgeActionHandler
         }
     }
 
-    private Dictionary<string, object?> BuildContextForSchema(string schemaId)
+    public Dictionary<string, object?> BuildContextForSchema(string schemaId)
     {
         var session = _getSession();
         if (schemaId == "vault.dashboard")
