@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "vault.dashboard",
+  "title": "Locomo KeyLocker — Brankas Lokal",
+  "subtitle": "Semua rahasia terenkripsi AES-256-GCM + Argon2id. Zero-Exposure untuk AI Coding Agents.",
+  "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
+  "fields": [
+    { "type": "badge", "bind": "proxy_status", "label": "API / MCP Proxy" },
+    { "type": "code_readonly", "bind": "stats_summary", "label": "Ringkasan Brankas" }
+  ],
+  "actions": [
+    { "id": "navigate", "label": "+ Tambah Rahasia", "style": "primary", "require_grace": false },
+    { "id": "panic_lock", "label": "Panic Lock", "style": "danger", "require_grace": false }
+  ]
+}

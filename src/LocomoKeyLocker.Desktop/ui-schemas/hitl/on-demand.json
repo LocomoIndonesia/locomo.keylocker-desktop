@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "hitl.on_demand",
+  "title": "Konfirmasi Aksi Sensitif (HITL)",
+  "subtitle": "Periksa target sebelum mengizinkan. Nilai rahasia tidak pernah dikirim ke LLM.",
+  "risk_level": "CRITICAL_PROD",
+  "window": { "topmost": true, "exclude_from_capture": true, "click_guard_ms": 800 },
+  "fields": [
+    { "type": "badge", "bind": "actor_agent", "label": "Agent Peminta" },
+    { "type": "code_readonly", "bind": "target_handle", "label": "Target Handle" },
+    { "type": "code_readonly", "bind": "command_preview", "label": "Ringkasan Aksi / Config" },
+    { "type": "hash", "bind": "script_sha256", "label": "SHA-256 Pin" },
+    { "id": "unlock_passphrase", "type": "password", "label": "Passphrase (Unlock Cepat)", "show_if": "vault_locked" }
+  ],
+  "actions": [
+    { "id": "ignore_config", "label": "Abaikan", "style": "secondary", "require_grace": false },
+    { "id": "deny", "label": "Tolak", "style": "danger", "require_grace": false },
+    { "id": "approve_once", "label": "Approve 1x", "style": "primary", "require_grace": true }
+  ]
+}

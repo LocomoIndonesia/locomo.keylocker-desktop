@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "auth.login",
+  "title": "Buka Brankas KeyLocker",
+  "subtitle": "Teraktivasi dengan locomo.id — siap digunakan secara offline.",
+  "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
+  "fields": [
+    { "type": "badge", "bind": "status_note", "label": "Status" },
+    { "id": "master_passphrase", "type": "password", "label": "Master Passphrase", "placeholder": "Masukkan passphrase brankas lokal...", "required": true }
+  ],
+  "actions": [
+    { "id": "unlock_windows_hello", "label": "Windows Hello", "style": "secondary", "require_grace": false },
+    { "id": "unlock_vault", "label": "Buka Brankas", "style": "primary", "require_grace": false }
+  ]
+}

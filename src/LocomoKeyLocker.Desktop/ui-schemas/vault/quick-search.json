@@ -1,0 +1,13 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "vault.quick_search",
+  "title": "Quick Search (Ctrl+K)",
+  "subtitle": "Cari handle, jalankan perintah cepat, atau kunci brankas.",
+  "window": { "topmost": true, "exclude_from_capture": true, "click_guard_ms": 0 },
+  "fields": [
+    { "id": "query", "type": "text", "label": "Cari Rahasia / Aksi", "placeholder": "lkl:// atau nama project..." }
+  ],
+  "actions": [
+    { "id": "close_overlay", "label": "Tutup", "style": "secondary", "require_grace": false }
+  ]
+}

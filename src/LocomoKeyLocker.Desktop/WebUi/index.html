@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; frame-ancestors 'none'; base-uri 'self';" />
+  <title>Locomo KeyLocker Desktop</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot"></span>
+        <span id="view-title">Locomo KeyLocker</span>
+      </div>
+      <span id="risk-badge" class="badge hidden"></span>
+    </header>
+    <p id="view-subtitle" class="subtitle"></p>
+    <main id="fields-container" class="fields"></main>
+    <footer id="actions-container" class="actions"></footer>
+    <div id="status-bar" class="status hidden"></div>
+  </div>
+  <script src="renderer.js"></script>
+</body>
+</html>

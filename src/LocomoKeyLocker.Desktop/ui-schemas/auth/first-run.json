@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "auth.first_run",
+  "title": "Selamat Datang di Locomo KeyLocker",
+  "subtitle": "Gratis dengan aktivasi sekali online akun locomo.id — data rahasia tetap 100% lokal di perangkat Anda.",
+  "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
+  "fields": [
+    { "type": "code_readonly", "bind": "ecosystem_summary", "label": "Ekosistem Locomo" },
+    { "id": "full_name", "type": "text", "label": "Nama Lengkap", "required": true },
+    { "id": "email", "type": "text", "label": "Email locomo.id", "required": true },
+    { "id": "locomo_password", "type": "password", "label": "Password Akun locomo.id", "required": true },
+    { "id": "local_master_passphrase", "type": "password", "label": "Master Passphrase Brankas Lokal (terpisah)", "required": true },
+    { "id": "enable_windows_hello", "type": "checkbox", "label": "Aktifkan Windows Hello (PIN / Sidik Jari)" },
+    { "id": "accept_tos", "type": "checkbox", "label": "Saya menyetujui Ketentuan Penggunaan (ToS) & Kontrak Privasi", "required": true }
+  ],
+  "actions": [
+    { "id": "register_activate", "label": "Daftar & Aktifkan", "style": "primary", "require_grace": false }
+  ]
+}

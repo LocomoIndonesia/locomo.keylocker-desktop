@@ -1,0 +1,38 @@
+{
+  "manifest_version": "1.0",
+  "schema_pack_version": "2026.12.27",
+  "signed_by": "locomo-official-ed25519",
+  "signature_b64": null,
+  "files": [
+    {
+      "id": "auth.first_run",
+      "path": "auth/first-run.json",
+      "sha256": "c0616da0be84cbcf227435dc75d61c1e1e1259a4fa8826cf9899db388b05ee21"
+    },
+    {
+      "id": "auth.login",
+      "path": "auth/login.json",
+      "sha256": "3819abacbb69364d3b6d89ba05789ee2391897d5bfaae71fc3c986642acd472f"
+    },
+    {
+      "id": "hitl.on_demand",
+      "path": "hitl/on-demand.json",
+      "sha256": "e7dd1559a55b1dc31261887e597e7966555f8cd994fb82cf1d642f03934200ad"
+    },
+    {
+      "id": "vault.dashboard",
+      "path": "vault/dashboard.json",
+      "sha256": "786dbe8f56e1fba4bcfa6d82b78fcb7ec0a0654b94b4dd1a7ce17b7d461a7057"
+    },
+    {
+      "id": "vault.item_form",
+      "path": "vault/item-form.json",
+      "sha256": "7e20731181b7df963c2256839b8c14943ecc3ee2784aa6d04456cb45e70c1e20"
+    },
+    {
+      "id": "vault.quick_search",
+      "path": "vault/quick-search.json",
+      "sha256": "430f7deac94f9ed2d6aa0a34fa0a481272bf513feb8ad463d2e4a91d3ad3f2ce"
+    }
+  ]
+}
