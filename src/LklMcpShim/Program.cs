@@ -25,19 +25,39 @@ internal static class Program
             if (string.IsNullOrWhiteSpace(line))
                 continue;
 
-            string response = await ForwardToPipeWithAutoLaunchAsync(line).ConfigureAwait(false);
-            await Console.Out.WriteLineAsync(response).ConfigureAwait(false);
-            await Console.Out.FlushAsync().ConfigureAwait(false);
+            bool isNotification = IsJsonRpcNotification(line);
+            string response = await ForwardToPipeWithAutoLaunchAsync(line, isNotification).ConfigureAwait(false);
+            if (!isNotification && !string.IsNullOrEmpty(response))
+            {
+                await Console.Out.WriteLineAsync(response).ConfigureAwait(false);
+                await Console.Out.FlushAsync().ConfigureAwait(false);
+            }
         }
 
         return 0;
     }
 
-    private static async Task<string> ForwardToPipeWithAutoLaunchAsync(string jsonRpcLine)
+    private static bool IsJsonRpcNotification(string rawJson)
     {
         try
         {
-            return await SendOnceAsync(jsonRpcLine, timeoutMs: 1200).ConfigureAwait(false);
+            using var doc = System.Text.Json.JsonDocument.Parse(rawJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != System.Text.Json.JsonValueKind.Object)
+                return false;
+            return root.TryGetProperty("method", out _) && !root.TryGetProperty("id", out _);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static async Task<string> ForwardToPipeWithAutoLaunchAsync(string jsonRpcLine, bool isNotification)
+    {
+        try
+        {
+            return await SendOnceAsync(jsonRpcLine, timeoutMs: 1200, isNotification).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is TimeoutException or IOException)
         {
@@ -49,7 +69,7 @@ internal static class Program
         {
             try
             {
-                return await SendOnceAsync(jsonRpcLine, timeoutMs: 1000).ConfigureAwait(false);
+                return await SendOnceAsync(jsonRpcLine, timeoutMs: 1000, isNotification).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is TimeoutException or IOException)
             {
@@ -57,10 +77,12 @@ internal static class Program
             }
         }
 
-        return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"locomo.keylocker-desktop pipe unavailable\"}}";
+        return isNotification
+            ? string.Empty
+            : "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"locomo.keylocker-desktop pipe unavailable\"}}";
     }
 
-    private static async Task<string> SendOnceAsync(string jsonRpcLine, int timeoutMs)
+    private static async Task<string> SendOnceAsync(string jsonRpcLine, int timeoutMs, bool isNotification)
     {
         using var client = new NamedPipeClientStream(
             ".",
@@ -91,6 +113,8 @@ internal static class Program
         }
 
         string resp = sb.ToString().TrimEnd('\r');
+        if (isNotification)
+            return string.Empty;
         return string.IsNullOrEmpty(resp)
             ? "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"empty pipe response\"}}"
             : resp;

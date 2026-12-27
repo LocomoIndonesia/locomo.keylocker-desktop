@@ -87,9 +87,9 @@ public sealed class McpJsonRpcRouter
                 });
             }
 
-            if (method == "notifications/initialized")
+            if (method.StartsWith("notifications/", StringComparison.Ordinal))
             {
-                return JsonSerializer.Serialize(new { ok = true });
+                return string.Empty;
             }
 
             var uxProfile = _uxProfiles.TryGetValue(boundAgentLabel, out var prof)

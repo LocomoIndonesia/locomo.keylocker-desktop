@@ -99,7 +99,8 @@ public sealed class NamedPipeMcpServer : IDisposable
                 line,
                 boundAgentLabel: "stdio-current-user",
                 ct: ct).ConfigureAwait(false);
-            await writer.WriteLineAsync(response).ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(response))
+                await writer.WriteLineAsync(response).ConfigureAwait(false);
         }
     }
 

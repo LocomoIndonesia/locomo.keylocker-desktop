@@ -98,6 +98,9 @@ public sealed class EmbeddedKestrelMcpHost : IAsyncDisposable
                 explicitAgentHeader: explicitAgent,
                 ct: ctx.RequestAborted);
 
+            if (string.IsNullOrEmpty(response))
+                return Results.StatusCode(StatusCodes.Status202Accepted);
+
             return Results.Content(response, "application/json", Encoding.UTF8);
         });
 
