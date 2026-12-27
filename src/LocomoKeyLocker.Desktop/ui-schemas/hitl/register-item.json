@@ -7,9 +7,7 @@
   "window": { "topmost": true, "exclude_from_capture": true, "click_guard_ms": 500 },
   "fields": [
     { "type": "badge", "bind": "actor_agent", "label": "Agent Peminta" },
-    { "type": "badge", "bind": "vault_status", "label": "Status Brankas" },
     { "type": "code_readonly", "bind": "command_preview", "label": "Parameter Dibutuhkan" },
-    { "id": "master_passphrase", "type": "password", "label": "Master Passphrase (jika brankas masih terkunci)", "placeholder": "Kosongkan jika brankas sudah terbuka" },
     { "id": "category", "type": "select", "label": "Kategori", "options": ["ftp", "ssh_vps", "ssh_cpanel", "api", "mcp", "database", "smtp", "login", "secret_file", "custom"] },
     { "id": "name", "type": "text", "label": "Nama Item", "placeholder": "Contoh: FTP Produksi", "half": true, "required": true },
     { "id": "handle", "type": "text", "label": "Handle (auto-slug)", "bind": "handle", "half": true, "required": true },

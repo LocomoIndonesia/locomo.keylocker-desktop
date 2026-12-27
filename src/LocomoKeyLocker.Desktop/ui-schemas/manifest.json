@@ -27,7 +27,7 @@
     {
       "id": "hitl.register_item",
       "path": "hitl/register-item.json",
-      "sha256": "c9b7b2b0f85ffbfc29443b8328b6640d6cc2bfd2ea1ebb3cc2c78d2bfcb1426a"
+      "sha256": "275d6912fe8d0b1adfeda504d5dd7073c8c379a24fd47879c0fb757b35458afb"
     },
     {
       "id": "settings.mcp_connect",

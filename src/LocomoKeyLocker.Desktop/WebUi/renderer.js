@@ -19,6 +19,12 @@
   const statusEl = document.getElementById("status-bar");
   const navLockBtn = document.getElementById("nav-lock");
   const navPanicBtn = document.getElementById("nav-panic");
+  const cardEl = document.querySelector(".card");
+  const lockOverlayEl = document.getElementById("vault-lock-overlay");
+  const overlayPassEl = document.getElementById("overlay-passphrase");
+  const overlayErrorEl = document.getElementById("overlay-error");
+  const overlayCancelBtn = document.getElementById("overlay-cancel");
+  const overlayUnlockBtn = document.getElementById("overlay-unlock");
   const navButtons = Array.prototype.slice.call(document.querySelectorAll(".nav-item[data-nav]"));
 
   let activeSchemaId = null;
@@ -427,7 +433,65 @@
       actionsEl.appendChild(btn);
     });
 
+    const shouldBlur = Boolean(
+      context && context.vault_locked === true &&
+      (schema.schema_id === "hitl.register_item" || schema.schema_id === "hitl.on_demand")
+    );
+    setLockOverlay(shouldBlur);
+
     setStatus("", null);
+  }
+
+  function setLockOverlay(locked) {
+    if (!cardEl || !lockOverlayEl) return;
+    if (locked) {
+      cardEl.classList.add("is-locked");
+      lockOverlayEl.classList.remove("hidden");
+      if (overlayErrorEl) { overlayErrorEl.textContent = ""; overlayErrorEl.classList.add("hidden"); }
+      if (overlayPassEl) {
+        overlayPassEl.value = "";
+        setTimeout(function () { overlayPassEl.focus(); }, 120);
+      }
+    } else {
+      cardEl.classList.remove("is-locked");
+      lockOverlayEl.classList.add("hidden");
+      if (overlayPassEl) overlayPassEl.value = "";
+      if (overlayErrorEl) { overlayErrorEl.textContent = ""; overlayErrorEl.classList.add("hidden"); }
+    }
+  }
+
+  function submitOverlayUnlock() {
+    if (!overlayPassEl) return;
+    const pass = overlayPassEl.value || "";
+    if (!pass) {
+      if (overlayErrorEl) {
+        overlayErrorEl.textContent = "Masukkan Master Passphrase terlebih dahulu.";
+        overlayErrorEl.classList.remove("hidden");
+      }
+      return;
+    }
+    if (overlayUnlockBtn) overlayUnlockBtn.disabled = true;
+    const msg = {
+      ActionId: "unlock_overlay",
+      SchemaId: activeSchemaId,
+      Payload: { master_passphrase: pass }
+    };
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage(msg);
+    }
+  }
+
+  if (overlayUnlockBtn) overlayUnlockBtn.addEventListener("click", submitOverlayUnlock);
+  if (overlayPassEl) {
+    overlayPassEl.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); submitOverlayUnlock(); }
+    });
+  }
+  if (overlayCancelBtn) {
+    overlayCancelBtn.addEventListener("click", function () {
+      setLockOverlay(false);
+      postAction("deny", null);
+    });
   }
 
   if (window.chrome && window.chrome.webview) {
@@ -436,6 +500,20 @@
       if (msg.type === "render_schema" && msg.schema) {
         renderSchema(msg.schema, msg.context || {}, msg.click_guard_ms || 0);
       } else if (msg.type === "bridge_response") {
+        if (overlayUnlockBtn) overlayUnlockBtn.disabled = false;
+        if (msg.evt === "overlay_unlocked") {
+          setLockOverlay(false);
+          setStatus(msg.message || "Brankas terbuka.", true);
+          return;
+        }
+        if (msg.evt === "overlay_unlock_failed") {
+          if (overlayErrorEl) {
+            overlayErrorEl.textContent = msg.message || "Master Passphrase salah.";
+            overlayErrorEl.classList.remove("hidden");
+          }
+          if (overlayPassEl) { overlayPassEl.focus(); overlayPassEl.select(); }
+          return;
+        }
         if (msg.schema) {
           const ms = msg.click_guard_ms !== undefined
             ? msg.click_guard_ms

@@ -67,6 +67,20 @@
 
         <div id="status-bar" class="status hidden"></div>
         <footer id="actions-container" class="actions"></footer>
+
+        <div id="vault-lock-overlay" class="lock-overlay hidden" role="dialog" aria-modal="true" aria-label="Buka Kunci Brankas">
+          <div class="lock-overlay-card">
+            <div class="lock-icon" aria-hidden="true">🔒</div>
+            <h3 class="lock-title">Brankas Terkunci</h3>
+            <p class="lock-subtitle">Masukkan Master Passphrase untuk membuka form &amp; melanjutkan permintaan AI.</p>
+            <input id="overlay-passphrase" type="password" placeholder="Master Passphrase" autocomplete="off" />
+            <div id="overlay-error" class="lock-error hidden"></div>
+            <div class="lock-actions">
+              <button id="overlay-cancel" type="button">Batal</button>
+              <button id="overlay-unlock" type="button" class="primary">Buka &amp; Lanjutkan</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>

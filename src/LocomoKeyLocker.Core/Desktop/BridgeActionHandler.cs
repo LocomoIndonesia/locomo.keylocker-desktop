@@ -32,6 +32,7 @@ public sealed class BridgeActionHandler
         "register_activate",
         "login_activate",
         "unlock_vault",
+        "unlock_overlay",
         "unlock_windows_hello",
         "lock_vault",
         "panic_lock",
@@ -211,6 +212,25 @@ public sealed class BridgeActionHandler
                 catch (CryptoError)
                 {
                     return new BridgeResponse(false, "unlock_failed", "Master Passphrase salah atau file brankas rusak.");
+                }
+            }
+
+            case "unlock_overlay":
+            {
+                var session = _getSession();
+                if (session is null)
+                    return new BridgeResponse(false, "overlay_unlock_failed", "Brankas lokal belum dibuat.");
+                string pass = GetString(payload, "master_passphrase") ?? "";
+                if (string.IsNullOrWhiteSpace(pass))
+                    return new BridgeResponse(false, "overlay_unlock_failed", "Masukkan Master Passphrase terlebih dahulu.");
+                try
+                {
+                    session.Unlock(pass);
+                    return new BridgeResponse(true, "overlay_unlocked", "Brankas terbuka.");
+                }
+                catch (CryptoError)
+                {
+                    return new BridgeResponse(false, "overlay_unlock_failed", "Master Passphrase salah.");
                 }
             }
 
