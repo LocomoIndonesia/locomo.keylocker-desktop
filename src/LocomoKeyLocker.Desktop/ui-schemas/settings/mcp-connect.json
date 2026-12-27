@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "schema_id": "settings.mcp_connect",
+  "title": "1-Click Register MCP",
+  "subtitle": "Hubungkan KeyLocker Desktop ke AI Coding Agent secara otomatis (mode stdio -> Named Pipe, 0 token di config IDE).",
+  "window": { "topmost": false, "exclude_from_capture": true, "click_guard_ms": 0 },
+  "fields": [
+    { "id": "agent_id", "type": "select", "label": "Pilih AI Coding Agent", "options": ["antigravity", "cursor", "claude", "opencode"] },
+    { "type": "code_readonly", "bind": "detected_summary", "label": "Agent Terdeteksi" }
+  ],
+  "actions": [
+    { "id": "revoke_mcp", "label": "Revoke / Putuskan", "style": "danger", "require_grace": false },
+    { "id": "register_mcp", "label": "Hubungkan MCP", "style": "primary", "require_grace": false }
+  ]
+}

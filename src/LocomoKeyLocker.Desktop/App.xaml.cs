@@ -1,6 +1,8 @@
 using System.IO;
 using System.Threading;
 using System.Windows;
+using LocomoKeyLocker.Core.Auth;
+using LocomoKeyLocker.Core.Desktop;
 using LocomoKeyLocker.Core.Hitl;
 using LocomoKeyLocker.Core.Mcp;
 using LocomoKeyLocker.Core.Proxy;
@@ -27,6 +29,7 @@ public partial class App : Application
     private ApprovalManager? _approvalManager;
     private NamedPipeMcpServer? _pipeServer;
     private EmbeddedKestrelMcpHost? _kestrelHost;
+    private string? _activeApprovalId;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -49,13 +52,18 @@ public partial class App : Application
             "Locomo",
             "KeyLockerDesktop",
             "vault.lklvault");
+        string shimExePath = Path.Combine(AppContext.BaseDirectory, "lkl-mcp.exe");
+
         if (File.Exists(vaultPath))
         {
             _vaultSession = VaultSession.OpenLocked(vaultPath);
         }
 
+        var tokenStore = new DpapiTokenStore();
+
         _approvalManager = new ApprovalManager(req =>
         {
+            _activeApprovalId = req.ApprovalId;
             Dispatcher.InvokeAsync(() =>
             {
                 _trayManager?.UpdateStatus("Approval Pending", _vaultSession?.IsUnlocked ?? false, _approvalManager?.PendingCount ?? 1);
@@ -83,12 +91,25 @@ public partial class App : Application
             try { await _kestrelHost.StartAsync(); } catch { /* port busy or unavailable */ }
         });
 
-        _bridgeRouter = new DesktopBridgeRouter(_schemaLoader);
+        var bridgeHandler = new BridgeActionHandler(
+            schemaLoader: _schemaLoader,
+            activationClient: new LocalStubActivationClient(),
+            approvalManager: _approvalManager,
+            getSession: () => _vaultSession,
+            setSession: s => _vaultSession = s,
+            vaultPath: vaultPath,
+            shimExePath: shimExePath,
+            saveActivationToken: (name, tok) => tokenStore.SaveToken(name, tok),
+            verifyWindowsHello: () => WindowsHelloService.RequestVerificationAsync("Konfirmasi identitas untuk membuka Locomo KeyLocker"),
+            onClearClipboard: () => ClipboardGuard.ClearIfOwned(),
+            getActiveApprovalId: () => _activeApprovalId);
+
+        _bridgeRouter = new DesktopBridgeRouter(bridgeHandler);
         _mainWindow = new MainHostWindow(_schemaLoader, _bridgeRouter);
         _floatingWindow = new FloatingHostWindow(_schemaLoader, _bridgeRouter);
 
         _trayManager = new TrayIconManager(
-            onOpenDashboard: () => ShowMainSchema("vault.dashboard"),
+            onOpenDashboard: () => ShowMainSchema(_vaultSession is null ? "auth.first_run" : (_vaultSession.IsUnlocked ? "vault.dashboard" : "auth.login")),
             onOpenQuickSearch: () => ShowFloatingSchema("vault.quick_search"),
             onShowHitlDemo: () => ShowFloatingSchema("hitl.on_demand", new Dictionary<string, object?>
             {
@@ -110,7 +131,20 @@ public partial class App : Application
         bool startInTray = e.Args.Any(a => string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase));
         if (!startInTray)
         {
-            ShowMainSchema("vault.dashboard");
+            if (_vaultSession is null)
+            {
+                ShowMainSchema("auth.first_run", new Dictionary<string, object?>
+                {
+                    ["ecosystem_summary"] = "locomo.id (aktivasi & registry) + locomo.agent (opsional) + keylocker-desktop (brankas 100% lokal)"
+                });
+            }
+            else
+            {
+                ShowMainSchema("auth.login", new Dictionary<string, object?>
+                {
+                    ["status_note"] = "Teraktivasi — masukkan Master Passphrase atau Windows Hello."
+                });
+            }
         }
     }
 
@@ -137,6 +171,7 @@ public partial class App : Application
         _vaultSession?.Lock();
         ClipboardGuard.ClearIfOwned();
         int revoked = _approvalManager?.RevokeAll() ?? 0;
+        _activeApprovalId = null;
         _trayManager?.UpdateStatus($"Locked (Panic Lock, {revoked} revoked)", isUnlocked: false, pendingHitl: 0);
         ShowMainSchema("auth.login", new Dictionary<string, object?>
         {

@@ -1,0 +1,128 @@
+using System.Text.Json;
+using LocomoKeyLocker.Core.Auth;
+using LocomoKeyLocker.Core.Crypto;
+using LocomoKeyLocker.Core.Desktop;
+using LocomoKeyLocker.Core.Hitl;
+using LocomoKeyLocker.Core.UiSchemas;
+using LocomoKeyLocker.Core.Vault;
+using Xunit;
+
+namespace LocomoKeyLocker.Core.Tests;
+
+public class DesktopBridgeE2ETests
+{
+    private static readonly Argon2Params FastKdf = new(TimeCost: 1, MemoryCost: 8192, Parallelism: 1);
+
+    [Fact]
+    public async Task EndToEnd_Register_TosGuard_SaveItemUrlPin_HitlApprove_AndPanicLock()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"lkl-e2e-{Guid.NewGuid():N}");
+        string vaultPath = Path.Combine(tempDir, "vault.lklvault");
+        string schemasDir = Path.Combine(tempDir, "ui-schemas");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(schemasDir, "vault"));
+            Directory.CreateDirectory(Path.Combine(schemasDir, "auth"));
+            WriteSchema(schemasDir, "vault/dashboard.json", "vault.dashboard", "Dashboard");
+            WriteSchema(schemasDir, "auth/login.json", "auth.login", "Login");
+            WriteManifest(schemasDir);
+
+            var loader = new SchemaLoader(schemasDir);
+            VaultSession? session = null;
+            string? savedToken = null;
+            string? activeApprovalId = null;
+            bool clipboardCleared = false;
+            var approvalMgr = new ApprovalManager(r => activeApprovalId = r.ApprovalId);
+
+            var handler = new BridgeActionHandler(
+                loader,
+                new LocalStubActivationClient(),
+                approvalMgr,
+                () => session,
+                s => session = s,
+                vaultPath,
+                @"C:\Apps\lkl-mcp.exe",
+                saveActivationToken: (_, t) => savedToken = t,
+                onClearClipboard: () => clipboardCleared = true,
+                getActiveApprovalId: () => activeApprovalId,
+                kdfParamsOverride: FastKdf);
+
+            // 1. Register without ToS must fail
+            var noTos = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "register_activate",
+                Payload = new { accept_tos = false, full_name = "Test", email = "a@b.id", locomo_password = "pw", local_master_passphrase = "Strong-Local-Pass-2026!" }
+            }));
+            Assert.False(noTos.Ok);
+            Assert.Equal("tos_required", noTos.Event);
+
+            // 2. Register with ToS succeeds & saves DPAPI callback token + creates vault
+            var regOk = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "register_activate",
+                Payload = new { accept_tos = true, full_name = "Test User", email = "dev@locomo.id", locomo_password = "locomo-pw-dummy", local_master_passphrase = "Strong-Local-Pass-2026!" }
+            }));
+            Assert.True(regOk.Ok);
+            Assert.NotNull(savedToken);
+            Assert.True(session?.IsUnlocked);
+
+            // 3. API item without allowed_base_urls must fail-closed
+            var noPin = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "save_item",
+                Payload = new { category = "api", name = "OpenAI", handle = "lkl://app/openai", allowed_base_urls = "", secret_value = "dummy-key-123" }
+            }));
+            Assert.False(noPin.Ok);
+            Assert.Equal("url_pin_required", noPin.Event);
+
+            // 4. API item with pinned URL succeeds
+            var saveOk = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "save_item",
+                Payload = new { category = "api", name = "OpenAI", handle = "lkl://app/openai", allowed_base_urls = "https://api.openai.com/v1", secret_value = "dummy-key-123" }
+            }));
+            Assert.True(saveOk.Ok);
+            Assert.Single(session!.ListRefs());
+
+            // 5. Real HITL approve_once resolves ApprovalManager
+            var waitTask = approvalMgr.RequestApprovalAsync("DEPLOY", "antigravity", "lkl://app/openai", "call API");
+            var approveResp = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "approve_once" }));
+            Assert.True(approveResp.Ok);
+            Assert.True(approveResp.CloseOverlay);
+            Assert.Equal(ApprovalDecision.ApprovedOnce, (await waitTask).Decision);
+
+            // 6. Panic lock locks vault, clears clipboard, revokes pending HITL
+            var pending2 = approvalMgr.RequestApprovalAsync("SSH", "cursor", "lkl://app/vps", "restart");
+            var panicResp = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "panic_lock" }));
+            Assert.True(panicResp.Ok);
+            Assert.False(session.IsUnlocked);
+            Assert.True(clipboardCleared);
+            Assert.Equal(ApprovalDecision.Revoked, (await pending2).Decision);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private static void WriteSchema(string root, string relPath, string id, string title)
+    {
+        string json = $"{{\"schema_version\":\"1.0\",\"schema_id\":\"{id}\",\"title\":\"{title}\",\"fields\":[],\"actions\":[]}}";
+        File.WriteAllText(Path.Combine(root, relPath), json);
+    }
+
+    private static void WriteManifest(string root)
+    {
+        var entries = new List<UiManifestEntry>();
+        foreach (var file in Directory.GetFiles(root, "*.json", SearchOption.AllDirectories))
+        {
+            string rel = Path.GetRelativePath(root, file).Replace('\\', '/');
+            var doc = JsonSerializer.Deserialize<UiSchemaDocument>(File.ReadAllText(file))!;
+            string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file))).ToLowerInvariant();
+            entries.Add(new UiManifestEntry { Id = doc.SchemaId, Path = rel, Sha256 = sha });
+        }
+        var manifest = new UiManifest { ManifestVersion = "1.0", SchemaPackVersion = "test", SignedBy = "test", Files = entries };
+        File.WriteAllText(Path.Combine(root, "manifest.json"), JsonSerializer.Serialize(manifest));
+    }
+}

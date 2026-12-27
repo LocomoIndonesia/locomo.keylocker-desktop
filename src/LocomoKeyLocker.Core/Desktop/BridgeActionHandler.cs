@@ -1,0 +1,325 @@
+using System.Text.Json;
+using LocomoKeyLocker.Core.Auth;
+using LocomoKeyLocker.Core.Crypto;
+using LocomoKeyLocker.Core.Hitl;
+using LocomoKeyLocker.Core.Mcp;
+using LocomoKeyLocker.Core.UiSchemas;
+using LocomoKeyLocker.Core.Vault;
+
+namespace LocomoKeyLocker.Core.Desktop;
+
+public sealed record BridgeRequest(
+    string ActionId,
+    string? SchemaId = null,
+    Dictionary<string, object?>? Payload = null);
+
+public sealed record BridgeResponse(
+    bool Ok,
+    string Event,
+    string Message,
+    UiSchemaDocument? Schema = null,
+    bool CloseOverlay = false);
+
+/// <summary>
+/// Core UI-to-Engine bridge handler (strict action whitelist, zero secret leakage in responses/logs).
+/// </summary>
+public sealed class BridgeActionHandler
+{
+    private static readonly HashSet<string> AllowedActions = new(StringComparer.Ordinal)
+    {
+        "navigate",
+        "register_activate",
+        "unlock_vault",
+        "unlock_windows_hello",
+        "lock_vault",
+        "panic_lock",
+        "save_item",
+        "rekey_item",
+        "rotate_passphrase",
+        "approve_once",
+        "deny",
+        "ignore_config",
+        "save_config",
+        "save_and_upload",
+        "register_mcp",
+        "revoke_mcp",
+        "close_overlay"
+    };
+
+    private readonly SchemaLoader _schemaLoader;
+    private readonly ILocomoIdActivationClient _activationClient;
+    private readonly ApprovalManager _approvalManager;
+    private readonly Func<VaultSession?> _getSession;
+    private readonly Action<VaultSession> _setSession;
+    private readonly string _vaultPath;
+    private readonly string _shimExePath;
+    private readonly Action<string, string>? _saveActivationToken;
+    private readonly Func<Task<bool>>? _verifyWindowsHello;
+    private readonly Action? _onClearClipboard;
+    private readonly Func<string?>? _getActiveApprovalId;
+    private readonly Argon2Params? _kdfParamsOverride;
+
+    public BridgeActionHandler(
+        SchemaLoader schemaLoader,
+        ILocomoIdActivationClient activationClient,
+        ApprovalManager approvalManager,
+        Func<VaultSession?> getSession,
+        Action<VaultSession> setSession,
+        string vaultPath,
+        string shimExePath,
+        Action<string, string>? saveActivationToken = null,
+        Func<Task<bool>>? verifyWindowsHello = null,
+        Action? onClearClipboard = null,
+        Func<string?>? getActiveApprovalId = null,
+        Argon2Params? kdfParamsOverride = null)
+    {
+        _schemaLoader = schemaLoader;
+        _activationClient = activationClient;
+        _approvalManager = approvalManager;
+        _getSession = getSession;
+        _setSession = setSession;
+        _vaultPath = vaultPath;
+        _shimExePath = shimExePath;
+        _saveActivationToken = saveActivationToken;
+        _verifyWindowsHello = verifyWindowsHello;
+        _onClearClipboard = onClearClipboard;
+        _getActiveApprovalId = getActiveApprovalId;
+        _kdfParamsOverride = kdfParamsOverride;
+    }
+
+    public async Task<BridgeResponse> HandleMessageAsync(string rawJson, CancellationToken ct = default)
+    {
+        BridgeRequest? req;
+        try
+        {
+            req = JsonSerializer.Deserialize<BridgeRequest>(rawJson);
+        }
+        catch (JsonException)
+        {
+            return new BridgeResponse(false, "invalid_json", "Message payload is not valid JSON.");
+        }
+
+        if (req is null || string.IsNullOrWhiteSpace(req.ActionId) || !AllowedActions.Contains(req.ActionId))
+        {
+            return new BridgeResponse(false, "action_blocked", $"Action '{req?.ActionId}' is not permitted.");
+        }
+
+        var payload = req.Payload;
+        switch (req.ActionId)
+        {
+            case "close_overlay":
+                return new BridgeResponse(true, "close_overlay", "Closed.", CloseOverlay: true);
+
+            case "navigate":
+            {
+                string? targetId = GetString(payload, "schema_id");
+                if (string.IsNullOrWhiteSpace(targetId))
+                    return new BridgeResponse(false, "missing_schema", "Target schema_id is required.");
+                return LoadSchemaResponse(targetId);
+            }
+
+            case "register_activate":
+            {
+                if (!GetBool(payload, "accept_tos"))
+                    return new BridgeResponse(false, "tos_required", "Anda wajib menyetujui Ketentuan Penggunaan (ToS) terlebih dahulu.");
+
+                string fullName = GetString(payload, "full_name") ?? "";
+                string email = GetString(payload, "email") ?? "";
+                string locomoPass = GetString(payload, "locomo_password") ?? "";
+                string localMasterPass = GetString(payload, "local_master_passphrase") ?? "";
+
+                try
+                {
+                    EnvelopeCrypto.ValidatePassphraseStrength(localMasterPass);
+                }
+                catch (WeakPassphraseError ex)
+                {
+                    return new BridgeResponse(false, "weak_passphrase", ex.Message);
+                }
+
+                var act = await _activationClient.RegisterAndActivateAsync(fullName, email, locomoPass, ct).ConfigureAwait(false);
+                if (!act.Ok || string.IsNullOrEmpty(act.ActivationToken))
+                    return new BridgeResponse(false, "activation_failed", act.Message);
+
+                _saveActivationToken?.Invoke("locomo.id.activation", act.ActivationToken);
+                var session = VaultSession.CreateNew(_vaultPath, localMasterPass, _kdfParamsOverride);
+                _setSession(session);
+                return LoadSchemaResponse("vault.dashboard", "Aktivasi berhasil & brankas lokal dibuat.");
+            }
+
+            case "unlock_vault":
+            {
+                var session = _getSession();
+                if (session is null)
+                    return LoadSchemaResponse("auth.first_run", "Brankas belum dibuat.");
+
+                string pass = GetString(payload, "master_passphrase") ?? "";
+                try
+                {
+                    session.Unlock(pass);
+                    return LoadSchemaResponse("vault.dashboard", "Brankas terbuka.");
+                }
+                catch (CryptoError)
+                {
+                    return new BridgeResponse(false, "unlock_failed", "Master Passphrase salah atau file brankas rusak.");
+                }
+            }
+
+            case "unlock_windows_hello":
+            {
+                if (_verifyWindowsHello is null)
+                    return new BridgeResponse(false, "hello_unavailable", "Windows Hello belum dikonfigurasi.");
+                bool ok = await _verifyWindowsHello().ConfigureAwait(false);
+                return ok
+                    ? new BridgeResponse(true, "hello_verified", "Identitas Windows Hello terverifikasi.")
+                    : new BridgeResponse(false, "hello_failed", "Verifikasi Windows Hello dibatalkan atau gagal.");
+            }
+
+            case "lock_vault":
+                _getSession()?.Lock();
+                _onClearClipboard?.Invoke();
+                return LoadSchemaResponse("auth.login", "Brankas terkunci.");
+
+            case "panic_lock":
+                _getSession()?.Lock();
+                _onClearClipboard?.Invoke();
+                int revoked = _approvalManager.RevokeAll();
+                return LoadSchemaResponse("auth.login", $"Panic Lock aktif ({revoked} permintaan HITL dicabut).");
+
+            case "save_item":
+            {
+                var session = _getSession();
+                if (session is null || !session.IsUnlocked)
+                    return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci.");
+
+                string category = GetString(payload, "category") ?? "custom";
+                string name = GetString(payload, "name") ?? "";
+                string handle = GetString(payload, "handle") ?? "";
+                string rawUrls = GetString(payload, "allowed_base_urls") ?? "";
+                string secretVal = GetString(payload, "secret_value") ?? "";
+
+                if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(handle) || string.IsNullOrEmpty(secretVal))
+                    return new BridgeResponse(false, "validation_error", "Nama, handle, dan nilai rahasia wajib diisi.");
+
+                var urls = rawUrls
+                    .Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToList();
+
+                if ((category == "api" || category == "mcp") && urls.Count == 0)
+                    return new BridgeResponse(false, "url_pin_required", "Kredensial API/MCP wajib memiliki minimal 1 Main URL / Base-URL Pin.");
+
+                var sec = session.ListSections().FirstOrDefault(s => string.Equals(s.Category, category, StringComparison.OrdinalIgnoreCase));
+                string sectionId = string.IsNullOrEmpty(sec.SectionId)
+                    ? session.AddSection(category.ToUpperInvariant(), category).SectionId
+                    : sec.SectionId;
+
+                session.UpsertItem(
+                    sectionId,
+                    handle.Trim(),
+                    name.Trim(),
+                    category,
+                    new Dictionary<string, string> { ["api_key"] = secretVal },
+                    urls);
+
+                return LoadSchemaResponse("vault.dashboard", $"Item '{handle}' tersimpan terenkripsi.");
+            }
+
+            case "rekey_item":
+            {
+                var session = _getSession();
+                if (session is null || !session.IsUnlocked)
+                    return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci.");
+                string handle = GetString(payload, "handle") ?? "";
+                session.RekeyItemDek(handle);
+                return new BridgeResponse(true, "rekey_done", $"DEK untuk '{handle}' telah di-rotate.");
+            }
+
+            case "rotate_passphrase":
+            {
+                var session = _getSession();
+                if (session is null || !session.IsUnlocked)
+                    return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci.");
+                string newPass = GetString(payload, "new_passphrase") ?? "";
+                session.RotatePassphrase(newPass, _kdfParamsOverride);
+                return new BridgeResponse(true, "passphrase_rotated", "Master Passphrase berhasil diperbarui (VRK re-wrap).");
+            }
+
+            case "approve_once":
+            case "deny":
+            case "ignore_config":
+            {
+                string? approvalId = GetString(payload, "approval_id") ?? _getActiveApprovalId?.Invoke();
+                var decision = req.ActionId == "approve_once" ? ApprovalDecision.ApprovedOnce : ApprovalDecision.Denied;
+                bool resolved = !string.IsNullOrEmpty(approvalId) && _approvalManager.Decide(approvalId, decision);
+                return new BridgeResponse(
+                    Ok: resolved,
+                    Event: req.ActionId,
+                    Message: resolved ? $"Keputusan {decision} dikirim." : "Tidak ada permintaan HITL aktif.",
+                    CloseOverlay: true);
+            }
+
+            case "register_mcp":
+            {
+                string agentId = GetString(payload, "agent_id") ?? "cursor";
+                var targets = McpConfigRegistrar.DetectAgents();
+                var match = targets.FirstOrDefault(t => string.Equals(t.AgentId, agentId, StringComparison.OrdinalIgnoreCase));
+                if (match is null)
+                    return new BridgeResponse(false, "agent_not_found", $"Target agent '{agentId}' tidak dikenal.");
+
+                McpConfigRegistrar.RegisterStdioServer(match.ConfigPath, _shimExePath);
+                return new BridgeResponse(true, "mcp_registered", $"MCP terdaftar untuk {match.DisplayName}. Reload agent sekali.");
+            }
+
+            case "revoke_mcp":
+            {
+                string agentId = GetString(payload, "agent_id") ?? "cursor";
+                var targets = McpConfigRegistrar.DetectAgents();
+                var match = targets.FirstOrDefault(t => string.Equals(t.AgentId, agentId, StringComparison.OrdinalIgnoreCase));
+                if (match is null)
+                    return new BridgeResponse(false, "agent_not_found", $"Target agent '{agentId}' tidak dikenal.");
+
+                bool removed = McpConfigRegistrar.UnregisterServer(match.ConfigPath);
+                return new BridgeResponse(true, "mcp_revoked", removed ? $"MCP dicabut dari {match.DisplayName}." : "Entri MCP tidak ditemukan.");
+            }
+
+            default:
+                return new BridgeResponse(true, req.ActionId, $"Action '{req.ActionId}' accepted.");
+        }
+    }
+
+    private BridgeResponse LoadSchemaResponse(string schemaId, string message = "OK")
+    {
+        try
+        {
+            var schema = _schemaLoader.LoadSchema(schemaId);
+            return new BridgeResponse(true, "schema_loaded", message, schema);
+        }
+        catch (SchemaIntegrityException ex)
+        {
+            return new BridgeResponse(false, "schema_integrity_error", ex.Message);
+        }
+    }
+
+    private static string? GetString(Dictionary<string, object?>? dict, string key)
+    {
+        if (dict is null || !dict.TryGetValue(key, out var val) || val is null)
+            return null;
+        return val is JsonElement el
+            ? (el.ValueKind == JsonValueKind.String ? el.GetString() : el.ToString())
+            : val.ToString();
+    }
+
+    private static bool GetBool(Dictionary<string, object?>? dict, string key)
+    {
+        if (dict is null || !dict.TryGetValue(key, out var val) || val is null)
+            return false;
+        if (val is bool b) return b;
+        if (val is JsonElement el)
+        {
+            if (el.ValueKind == JsonValueKind.True) return true;
+            if (el.ValueKind == JsonValueKind.False) return false;
+            return string.Equals(el.GetString(), "true", StringComparison.OrdinalIgnoreCase);
+        }
+        return string.Equals(val.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+}

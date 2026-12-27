@@ -122,13 +122,13 @@ public partial class FloatingHostWindow : Window
         Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(envelope));
     }
 
-    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!e.Source.StartsWith(VirtualOriginPrefix, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var resp = _bridgeRouter.HandleMessage(e.WebMessageAsJson);
-        if (resp.Event == "close_overlay")
+        var resp = await _bridgeRouter.HandleMessageAsync(e.WebMessageAsJson);
+        if (resp.CloseOverlay || resp.Event == "close_overlay")
         {
             Hide();
             return;

@@ -112,12 +112,12 @@ public partial class MainHostWindow : Window
         Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(envelope));
     }
 
-    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private async void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (!e.Source.StartsWith(VirtualOriginPrefix, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var resp = _bridgeRouter.HandleMessage(e.WebMessageAsJson);
+        var resp = await _bridgeRouter.HandleMessageAsync(e.WebMessageAsJson);
         Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {
             type = "bridge_response",
