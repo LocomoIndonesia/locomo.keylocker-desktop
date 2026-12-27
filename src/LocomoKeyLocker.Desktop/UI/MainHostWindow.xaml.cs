@@ -117,14 +117,27 @@ public partial class MainHostWindow : Window
         if (!e.Source.StartsWith(VirtualOriginPrefix, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var resp = await _bridgeRouter.HandleMessageAsync(e.WebMessageAsJson);
-        Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        try
         {
-            type = "bridge_response",
-            ok = resp.Ok,
-            evt = resp.Event,
-            message = resp.Message,
-            schema = resp.Schema
-        }));
+            var resp = await _bridgeRouter.HandleMessageAsync(e.WebMessageAsJson);
+            Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "bridge_response",
+                ok = resp.Ok,
+                evt = resp.Event,
+                message = resp.Message,
+                schema = resp.Schema
+            }));
+        }
+        catch (Exception ex)
+        {
+            Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "bridge_response",
+                ok = false,
+                evt = "internal_error",
+                message = $"Terjadi kesalahan internal ({ex.GetType().Name})."
+            }));
+        }
     }
 }

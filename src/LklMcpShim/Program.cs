@@ -6,12 +6,13 @@ namespace LklMcpShim;
 
 /// <summary>
 /// Lightweight stdio -> Named Pipe MCP bridge (lkl-mcp.exe).
-/// Zero TCP ports, zero plaintext tokens in IDE configs.
+/// Uses PipeOptions.CurrentUserOnly, bounded 1 MiB response read, and timeout.
 /// Auto-launches LocomoKeyLocker.Desktop.exe --tray from its own install directory if not running.
 /// </summary>
 internal static class Program
 {
     private const string PipeName = "locomo-keylocker";
+    private const int MaxResponseChars = 1024 * 1024;
 
     private static async Task<int> Main()
     {
@@ -38,16 +39,11 @@ internal static class Program
         {
             return await SendOnceAsync(jsonRpcLine, timeoutMs: 1200).ConfigureAwait(false);
         }
-        catch (TimeoutException)
-        {
-            TryAutoLaunchDesktop();
-        }
-        catch (IOException)
+        catch (Exception ex) when (ex is TimeoutException or IOException)
         {
             TryAutoLaunchDesktop();
         }
 
-        // Wait up to 5s for desktop Named Pipe to come online
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (DateTime.UtcNow < deadline)
         {
@@ -66,7 +62,11 @@ internal static class Program
 
     private static async Task<string> SendOnceAsync(string jsonRpcLine, int timeoutMs)
     {
-        using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
+        using var client = new NamedPipeClientStream(
+            ".",
+            PipeName,
+            PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         await client.ConnectAsync(timeoutMs).ConfigureAwait(false);
 
         var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -74,13 +74,30 @@ internal static class Program
         using var reader = new StreamReader(client, utf8NoBom, leaveOpen: true);
 
         await writer.WriteLineAsync(jsonRpcLine).ConfigureAwait(false);
-        return await reader.ReadLineAsync().ConfigureAwait(false)
-            ?? "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"empty pipe response\"}}";
+
+        using var readCts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+        var sb = new StringBuilder();
+        char[] ch = new char[1];
+        while (true)
+        {
+            int read = await reader.ReadAsync(ch.AsMemory(0, 1), readCts.Token).ConfigureAwait(false);
+            if (read == 0)
+                break;
+            if (ch[0] == '\n')
+                break;
+            sb.Append(ch[0]);
+            if (sb.Length > MaxResponseChars)
+                return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"pipe response exceeded 1 MiB cap\"}}";
+        }
+
+        string resp = sb.ToString().TrimEnd('\r');
+        return string.IsNullOrEmpty(resp)
+            ? "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"empty pipe response\"}}"
+            : resp;
     }
 
     private static void TryAutoLaunchDesktop()
     {
-        // Hardcoded same-directory executable path (cannot be directed to arbitrary binaries by AI)
         string exePath = Path.Combine(AppContext.BaseDirectory, "LocomoKeyLocker.Desktop.exe");
         if (!File.Exists(exePath))
             return;
@@ -95,6 +112,6 @@ internal static class Program
                 WorkingDirectory = AppContext.BaseDirectory
             });
         }
-        catch { /* surface unavailable error after retry window */ }
+        catch { }
     }
 }

@@ -8,8 +8,8 @@ public sealed record AgentConfigTarget(string AgentId, string DisplayName, strin
 
 /// <summary>
 /// 1-Click [ Register MCP ] helper: auto-detects installed AI coding agents,
-/// creates a .bak backup before editing, and safely merges only the "locomo-keylocker" entry
-/// pointing to lkl-mcp.exe (zero plaintext tokens in IDE configs!).
+/// preserves original .bak backup before editing, handles corrupt JSON cleanly,
+/// and safely merges only the "locomo-keylocker" entry pointing to lkl-mcp.exe.
 /// </summary>
 public static class McpConfigRegistrar
 {
@@ -40,14 +40,23 @@ public static class McpConfigRegistrar
         JsonObject root = [];
         if (File.Exists(configPath))
         {
-            string bakPath = $"{configPath}.bak";
-            File.Copy(configPath, bakPath, overwrite: true);
-
             string existing = File.ReadAllText(configPath, Encoding.UTF8);
             if (!string.IsNullOrWhiteSpace(existing))
             {
-                root = JsonNode.Parse(existing)?.AsObject() ?? [];
+                try
+                {
+                    root = JsonNode.Parse(existing)?.AsObject()
+                        ?? throw new InvalidDataException($"MCP config '{configPath}' is not a valid JSON object.");
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+                {
+                    throw new InvalidDataException($"MCP config '{configPath}' contains invalid JSON or unsupported syntax: {ex.Message}", ex);
+                }
             }
+
+            string bakPath = $"{configPath}.bak";
+            if (!File.Exists(bakPath))
+                File.Copy(configPath, bakPath, overwrite: false);
         }
 
         if (root["mcpServers"] is not JsonObject servers)
@@ -62,14 +71,7 @@ public static class McpConfigRegistrar
             ["args"] = new JsonArray()
         };
 
-        string tmp = $"{configPath}.tmp.{Guid.NewGuid():N}";
-        string output = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        File.WriteAllText(tmp, output, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-
-        if (File.Exists(configPath))
-            File.Replace(tmp, configPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
-        else
-            File.Move(tmp, configPath);
+        WriteAtomicUtf8(configPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
     }
 
     public static bool UnregisterServer(string configPath)
@@ -78,17 +80,48 @@ public static class McpConfigRegistrar
             return false;
 
         string existing = File.ReadAllText(configPath, Encoding.UTF8);
-        var root = JsonNode.Parse(existing)?.AsObject();
+        JsonObject? root;
+        try
+        {
+            root = JsonNode.Parse(existing)?.AsObject();
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            throw new InvalidDataException($"MCP config '{configPath}' contains invalid JSON: {ex.Message}", ex);
+        }
+
         if (root?["mcpServers"] is not JsonObject servers || !servers.ContainsKey(ServerKey))
             return false;
 
-        File.Copy(configPath, $"{configPath}.bak", overwrite: true);
-        servers.Remove(ServerKey);
+        string bakPath = $"{configPath}.bak";
+        if (!File.Exists(bakPath))
+            File.Copy(configPath, bakPath, overwrite: false);
 
-        string tmp = $"{configPath}.tmp.{Guid.NewGuid():N}";
-        File.WriteAllText(tmp, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n",
-            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        File.Replace(tmp, configPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+        servers.Remove(ServerKey);
+        WriteAtomicUtf8(configPath, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n");
         return true;
+    }
+
+    private static void WriteAtomicUtf8(string path, string content)
+    {
+        string tmp = $"{path}.tmp.{Guid.NewGuid():N}";
+        try
+        {
+            File.WriteAllText(tmp, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            if (File.Exists(path))
+                File.Replace(tmp, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            else
+                File.Move(tmp, path);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmp))
+                    File.Delete(tmp);
+            }
+            catch { }
+            throw;
+        }
     }
 }

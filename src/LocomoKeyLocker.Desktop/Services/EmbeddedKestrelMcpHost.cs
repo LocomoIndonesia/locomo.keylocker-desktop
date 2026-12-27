@@ -11,12 +11,12 @@ namespace LocomoKeyLocker.Desktop.Services;
 
 /// <summary>
 /// In-process Kestrel Streamable HTTP MCP server bound strictly to 127.0.0.1:8255.
-/// Enforces strict Host header validation (anti-DNS-rebinding) and Bearer token authentication
-/// with server-side bound_agent_label attribution.
+/// Enforces Host header validation, 1 MiB body size cap, and Bearer token authentication.
 /// </summary>
 public sealed class EmbeddedKestrelMcpHost : IAsyncDisposable
 {
     public const int DefaultPort = 8255;
+    public const long MaxRequestBodyBytes = 1024 * 1024; // 1 MiB cap
     private static readonly HashSet<string> AllowedHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "127.0.0.1", "localhost"
@@ -42,6 +42,7 @@ public sealed class EmbeddedKestrelMcpHost : IAsyncDisposable
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseKestrel(opts =>
         {
+            opts.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
             opts.ListenLocalhost(_port);
         });
 
@@ -70,6 +71,9 @@ public sealed class EmbeddedKestrelMcpHost : IAsyncDisposable
 
         app.MapPost("/mcp", async (HttpContext ctx) =>
         {
+            if (ctx.Request.ContentLength is > MaxRequestBodyBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
             string? auth = ctx.Request.Headers.Authorization.FirstOrDefault();
             if (string.IsNullOrWhiteSpace(auth) || !auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
                 return Results.Unauthorized();
@@ -81,6 +85,9 @@ public sealed class EmbeddedKestrelMcpHost : IAsyncDisposable
 
             using var reader = new StreamReader(ctx.Request.Body, Encoding.UTF8);
             string body = await reader.ReadToEndAsync(ctx.RequestAborted);
+            if (body.Length > MaxRequestBodyBytes)
+                return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+
             string? ua = ctx.Request.Headers.UserAgent.FirstOrDefault();
             string? explicitAgent = ctx.Request.Headers["X-Agent-Name"].FirstOrDefault();
 

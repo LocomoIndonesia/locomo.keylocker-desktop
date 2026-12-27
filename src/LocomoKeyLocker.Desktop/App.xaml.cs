@@ -29,7 +29,7 @@ public partial class App : Application
     private ApprovalManager? _approvalManager;
     private NamedPipeMcpServer? _pipeServer;
     private EmbeddedKestrelMcpHost? _kestrelHost;
-    private string? _activeApprovalId;
+    private string? _lastKestrelError;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -63,12 +63,12 @@ public partial class App : Application
 
         _approvalManager = new ApprovalManager(req =>
         {
-            _activeApprovalId = req.ApprovalId;
             Dispatcher.InvokeAsync(() =>
             {
                 _trayManager?.UpdateStatus("Approval Pending", _vaultSession?.IsUnlocked ?? false, _approvalManager?.PendingCount ?? 1);
                 ShowFloatingSchema("hitl.on_demand", new Dictionary<string, object?>
                 {
+                    ["approval_id"] = req.ApprovalId,
                     ["actor_agent"] = req.ActorAgent,
                     ["target_handle"] = req.TargetHandle,
                     ["command_preview"] = req.CommandPreview,
@@ -80,7 +80,7 @@ public partial class App : Application
 
         _httpProxy = new SecretHttpProxy();
         var upstreamMcpProxy = new UpstreamMcpProxy(_httpProxy);
-        var mcpRouter = new McpJsonRpcRouter(_vaultSession, _httpProxy, upstreamMcpProxy, _approvalManager);
+        var mcpRouter = new McpJsonRpcRouter(() => _vaultSession, _httpProxy, upstreamMcpProxy, _approvalManager);
 
         _pipeServer = new NamedPipeMcpServer(mcpRouter);
         _pipeServer.Start();
@@ -88,7 +88,8 @@ public partial class App : Application
         _kestrelHost = new EmbeddedKestrelMcpHost(mcpRouter, tokenLookup: _ => null, EmbeddedKestrelMcpHost.DefaultPort);
         _ = Task.Run(async () =>
         {
-            try { await _kestrelHost.StartAsync(); } catch { /* port busy or unavailable */ }
+            try { await _kestrelHost.StartAsync(); }
+            catch (Exception ex) { _lastKestrelError = ex.GetType().Name; }
         });
 
         var bridgeHandler = new BridgeActionHandler(
@@ -101,8 +102,7 @@ public partial class App : Application
             shimExePath: shimExePath,
             saveActivationToken: (name, tok) => tokenStore.SaveToken(name, tok),
             verifyWindowsHello: () => WindowsHelloService.RequestVerificationAsync("Konfirmasi identitas untuk membuka Locomo KeyLocker"),
-            onClearClipboard: () => ClipboardGuard.ClearIfOwned(),
-            getActiveApprovalId: () => _activeApprovalId);
+            onClearClipboard: () => ClipboardGuard.ClearIfOwned());
 
         _bridgeRouter = new DesktopBridgeRouter(bridgeHandler);
         _mainWindow = new MainHostWindow(_schemaLoader, _bridgeRouter);
@@ -171,7 +171,6 @@ public partial class App : Application
         _vaultSession?.Lock();
         ClipboardGuard.ClearIfOwned();
         int revoked = _approvalManager?.RevokeAll() ?? 0;
-        _activeApprovalId = null;
         _trayManager?.UpdateStatus($"Locked (Panic Lock, {revoked} revoked)", isUnlocked: false, pendingHitl: 0);
         ShowMainSchema("auth.login", new Dictionary<string, object?>
         {

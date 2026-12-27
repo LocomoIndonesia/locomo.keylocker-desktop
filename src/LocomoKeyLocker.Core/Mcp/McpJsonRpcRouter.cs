@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using LocomoKeyLocker.Core.Hitl;
 using LocomoKeyLocker.Core.Proxy;
@@ -7,27 +8,38 @@ namespace LocomoKeyLocker.Core.Mcp;
 
 /// <summary>
 /// Standalone MCP JSON-RPC 2.0 router shared between NamedPipeMcpServer & EmbeddedKestrelMcpHost.
+/// Uses Func&lt;VaultSession?&gt; so post-startup vault creation is immediately visible,
+/// and isolates UX capability profiles per bound agent label.
 /// </summary>
 public sealed class McpJsonRpcRouter
 {
     public const string ProtocolVersion = "2024-11-05";
 
-    private readonly VaultSession? _vaultSession;
+    private readonly Func<VaultSession?> _getVaultSession;
     private readonly SecretHttpProxy _httpProxy;
     private readonly UpstreamMcpProxy _upstreamMcpProxy;
     private readonly ApprovalManager _approvalManager;
-    private AgentUxProfile _lastUxProfile = new("unknown-agent", false);
+    private readonly ConcurrentDictionary<string, AgentUxProfile> _uxProfiles = new(StringComparer.Ordinal);
+
+    public McpJsonRpcRouter(
+        Func<VaultSession?> getVaultSession,
+        SecretHttpProxy httpProxy,
+        UpstreamMcpProxy upstreamMcpProxy,
+        ApprovalManager approvalManager)
+    {
+        _getVaultSession = getVaultSession;
+        _httpProxy = httpProxy;
+        _upstreamMcpProxy = upstreamMcpProxy;
+        _approvalManager = approvalManager;
+    }
 
     public McpJsonRpcRouter(
         VaultSession? vaultSession,
         SecretHttpProxy httpProxy,
         UpstreamMcpProxy upstreamMcpProxy,
         ApprovalManager approvalManager)
+        : this(() => vaultSession, httpProxy, upstreamMcpProxy, approvalManager)
     {
-        _vaultSession = vaultSession;
-        _httpProxy = httpProxy;
-        _upstreamMcpProxy = upstreamMcpProxy;
-        _approvalManager = approvalManager;
     }
 
     public async Task<string> HandleJsonRpcAsync(
@@ -61,7 +73,7 @@ public sealed class McpJsonRpcRouter
 
             if (method == "initialize")
             {
-                _lastUxProfile = AgentIdentityResolver.ResolveForUxRouting(paramsEl, userAgent, explicitAgentHeader);
+                _uxProfiles[boundAgentLabel] = AgentIdentityResolver.ResolveForUxRouting(paramsEl, userAgent, explicitAgentHeader);
                 return JsonSerializer.Serialize(new
                 {
                     jsonrpc = "2.0",
@@ -80,13 +92,17 @@ public sealed class McpJsonRpcRouter
                 return JsonSerializer.Serialize(new { ok = true });
             }
 
+            var uxProfile = _uxProfiles.TryGetValue(boundAgentLabel, out var prof)
+                ? prof
+                : new AgentUxProfile("unknown-agent", false);
+
             if (method == "tools/list")
             {
                 return JsonSerializer.Serialize(new
                 {
                     jsonrpc = "2.0",
                     id = reqId,
-                    result = new { tools = BuildToolList(_lastUxProfile.SupportsMcpAppsUi) }
+                    result = new { tools = BuildToolList(uxProfile.SupportsMcpAppsUi) }
                 });
             }
 
@@ -105,7 +121,7 @@ public sealed class McpJsonRpcRouter
                 string toolName = paramsEl.Value.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? "" : "";
                 JsonElement args = paramsEl.Value.TryGetProperty("arguments", out var aEl) ? aEl : default;
 
-                var (isError, payload) = await DispatchToolAsync(toolName, args, boundAgentLabel, ct).ConfigureAwait(false);
+                var (isError, payload) = await DispatchToolAsync(toolName, args, boundAgentLabel, uxProfile, ct).ConfigureAwait(false);
                 return JsonSerializer.Serialize(new
                 {
                     jsonrpc = "2.0",
@@ -175,7 +191,10 @@ public sealed class McpJsonRpcRouter
                         secret_handle = new { type = "string" },
                         endpoint_url = new { type = "string" },
                         tool_name = new { type = "string" },
-                        arguments = new { type = "object" }
+                        arguments = new { type = "object" },
+                        secret_field = new { type = "string", @default = "api_key" },
+                        auth_scheme = new { type = "string", @default = "header" },
+                        auth_header_name = new { type = "string", @default = "X-API-Key" }
                     },
                     required = new[] { "secret_handle", "endpoint_url", "tool_name" }
                 }
@@ -205,14 +224,17 @@ public sealed class McpJsonRpcRouter
         string toolName,
         JsonElement args,
         string boundAgentLabel,
+        AgentUxProfile uxProfile,
         CancellationToken ct)
     {
+        var vaultSession = _getVaultSession();
+
         if (toolName == "keylocker_list_refs")
         {
-            if (_vaultSession is null)
+            if (vaultSession is null)
                 return (false, new { count = 0, refs = Array.Empty<object>(), vault_loaded = false });
             string? secId = GetString(args, "section_id");
-            var refs = _vaultSession.ListRefs(secId);
+            var refs = vaultSession.ListRefs(secId);
             return (false, new { count = refs.Count, refs, vault_loaded = true });
         }
 
@@ -229,22 +251,22 @@ public sealed class McpJsonRpcRouter
             {
                 approval_id = decision.ApprovalId,
                 decision = decision.Decision.ToString(),
-                ux_mode = _lastUxProfile.SupportsMcpAppsUi ? "mcp_app_or_desktop" : "desktop_overlay"
+                ux_mode = uxProfile.SupportsMcpAppsUi ? "mcp_app_or_desktop" : "desktop_overlay"
             });
         }
 
         if (toolName == "keylocker_http_proxy")
         {
-            if (_vaultSession is null || !_vaultSession.IsUnlocked)
+            if (vaultSession is null || !vaultSession.IsUnlocked)
                 return (true, new { code = "VAULT_LOCKED", error = "Vault is locked or not initialized." });
 
             string handle = GetString(args, "secret_handle") ?? "";
             string url = GetString(args, "url") ?? "";
-            var entry = _vaultSession.ListRefs().FirstOrDefault(r => string.Equals(r.Handle, handle, StringComparison.Ordinal));
+            var entry = vaultSession.ListRefs().FirstOrDefault(r => string.Equals(r.Handle, handle, StringComparison.Ordinal));
             if (entry is null)
                 return (true, new { code = "HANDLE_NOT_FOUND", error = $"Secret handle not found: {handle}" });
 
-            var secrets = _vaultSession.GetItemSecrets(handle);
+            var secrets = vaultSession.GetItemSecrets(handle);
             var req = new ProxyRequest(
                 Handle: handle,
                 Url: url,
@@ -260,18 +282,34 @@ public sealed class McpJsonRpcRouter
 
         if (toolName == "keylocker_mcp_proxy")
         {
-            if (_vaultSession is null || !_vaultSession.IsUnlocked)
+            if (vaultSession is null || !vaultSession.IsUnlocked)
                 return (true, new { code = "VAULT_LOCKED", error = "Vault is locked or not initialized." });
 
             string handle = GetString(args, "secret_handle") ?? "";
             string endpoint = GetString(args, "endpoint_url") ?? "";
             string upstreamTool = GetString(args, "tool_name") ?? "";
-            var entry = _vaultSession.ListRefs().FirstOrDefault(r => string.Equals(r.Handle, handle, StringComparison.Ordinal));
+            var entry = vaultSession.ListRefs().FirstOrDefault(r => string.Equals(r.Handle, handle, StringComparison.Ordinal));
             if (entry is null)
                 return (true, new { code = "HANDLE_NOT_FOUND", error = $"Secret handle not found: {handle}" });
 
-            var secrets = _vaultSession.GetItemSecrets(handle);
-            var mcpReq = new UpstreamMcpRequest(handle, endpoint, upstreamTool);
+            Dictionary<string, object?>? forwardedArgs = null;
+            if (args.ValueKind == JsonValueKind.Object &&
+                args.TryGetProperty("arguments", out var upstreamArgsEl) &&
+                upstreamArgsEl.ValueKind == JsonValueKind.Object)
+            {
+                forwardedArgs = JsonSerializer.Deserialize<Dictionary<string, object?>>(upstreamArgsEl.GetRawText());
+            }
+
+            var secrets = vaultSession.GetItemSecrets(handle);
+            var mcpReq = new UpstreamMcpRequest(
+                Handle: handle,
+                EndpointUrl: endpoint,
+                ToolName: upstreamTool,
+                Arguments: forwardedArgs,
+                SecretField: GetString(args, "secret_field") ?? "api_key",
+                AuthScheme: GetString(args, "auth_scheme") ?? "header",
+                AuthHeaderName: GetString(args, "auth_header_name") ?? "X-API-Key");
+
             var resp = await _upstreamMcpProxy.CallToolAsync(mcpReq, entry.AllowedBaseUrls, secrets, ct: ct).ConfigureAwait(false);
             return (!resp.Ok, resp);
         }

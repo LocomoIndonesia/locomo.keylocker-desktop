@@ -127,21 +127,34 @@ public partial class FloatingHostWindow : Window
         if (!e.Source.StartsWith(VirtualOriginPrefix, StringComparison.OrdinalIgnoreCase))
             return;
 
-        var resp = await _bridgeRouter.HandleMessageAsync(e.WebMessageAsJson);
-        if (resp.CloseOverlay || resp.Event == "close_overlay")
+        try
         {
-            Hide();
-            return;
+            var resp = await _bridgeRouter.HandleMessageAsync(e.WebMessageAsJson);
+            if (resp.CloseOverlay || resp.Event == "close_overlay")
+            {
+                Hide();
+                return;
+            }
+            int graceFloor = resp.Schema is not null ? Math.Max(800, resp.Schema.Window.ClickGuardMs) : 0;
+            Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "bridge_response",
+                ok = resp.Ok,
+                evt = resp.Event,
+                message = resp.Message,
+                schema = resp.Schema,
+                click_guard_ms = graceFloor
+            }));
         }
-        int graceFloor = resp.Schema is not null ? Math.Max(800, resp.Schema.Window.ClickGuardMs) : 0;
-        Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+        catch (Exception ex)
         {
-            type = "bridge_response",
-            ok = resp.Ok,
-            evt = resp.Event,
-            message = resp.Message,
-            schema = resp.Schema,
-            click_guard_ms = graceFloor
-        }));
+            Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
+            {
+                type = "bridge_response",
+                ok = false,
+                evt = "internal_error",
+                message = $"Terjadi kesalahan internal ({ex.GetType().Name})."
+            }));
+        }
     }
 }

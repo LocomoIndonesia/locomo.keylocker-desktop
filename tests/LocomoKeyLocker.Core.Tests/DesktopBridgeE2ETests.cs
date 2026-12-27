@@ -66,7 +66,16 @@ public class DesktopBridgeE2ETests
             Assert.NotNull(savedToken);
             Assert.True(session?.IsUnlocked);
 
-            // 3. API item without allowed_base_urls must fail-closed
+            // 2b. Second register_activate must NOT overwrite existing vault
+            var overwrite = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "register_activate",
+                Payload = new { accept_tos = true, full_name = "Other", email = "other@locomo.id", locomo_password = "pw", local_master_passphrase = "Another-Strong-Pass-2026!" }
+            }));
+            Assert.False(overwrite.Ok);
+            Assert.Equal("vault_already_exists", overwrite.Event);
+
+            // 3. API item without allowed_base_urls must fail-closed; invalid/http/wildcard URL rejected
             var noPin = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
             {
                 ActionId = "save_item",
@@ -74,6 +83,14 @@ public class DesktopBridgeE2ETests
             }));
             Assert.False(noPin.Ok);
             Assert.Equal("url_pin_required", noPin.Event);
+
+            var badPin = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
+            {
+                ActionId = "save_item",
+                Payload = new { category = "api", name = "OpenAI", handle = "lkl://app/openai", allowed_base_urls = "http://api.openai.com/v1", secret_value = "dummy-key-123" }
+            }));
+            Assert.False(badPin.Ok);
+            Assert.Equal("invalid_url_pin", badPin.Event);
 
             // 4. API item with pinned URL succeeds
             var saveOk = await handler.HandleMessageAsync(JsonSerializer.Serialize(new
@@ -84,9 +101,22 @@ public class DesktopBridgeE2ETests
             Assert.True(saveOk.Ok);
             Assert.Single(session!.ListRefs());
 
-            // 5. Real HITL approve_once resolves ApprovalManager
+            // 4b. rekey_item missing handle & weak rotate_passphrase return structured errors (no throw)
+            var badRekey = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "rekey_item", Payload = new { handle = "lkl://missing" } }));
+            Assert.False(badRekey.Ok);
+            Assert.Equal("handle_not_found", badRekey.Event);
+
+            var weakRotate = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "rotate_passphrase", Payload = new { new_passphrase = "short" } }));
+            Assert.False(weakRotate.Ok);
+            Assert.Equal("weak_passphrase", weakRotate.Event);
+
+            // 5. Real HITL approve_once requires explicit approval_id & resolves ApprovalManager
             var waitTask = approvalMgr.RequestApprovalAsync("DEPLOY", "antigravity", "lkl://app/openai", "call API");
-            var approveResp = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "approve_once" }));
+            var missingIdResp = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "approve_once" }));
+            Assert.False(missingIdResp.Ok);
+            Assert.Equal("approval_id_required", missingIdResp.Event);
+
+            var approveResp = await handler.HandleMessageAsync(JsonSerializer.Serialize(new { ActionId = "approve_once", Payload = new { approval_id = activeApprovalId } }));
             Assert.True(approveResp.Ok);
             Assert.True(approveResp.CloseOverlay);
             Assert.Equal(ApprovalDecision.ApprovedOnce, (await waitTask).Decision);

@@ -17,7 +17,7 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 "$SCRIPT_DIR/sync-to-windows.sh"
 
-WIN_ROOT='C:\Users\dev360_03\Documents\Visual Studio 2022\Projects\LocomoKeylocker-Desktop'
+WIN_ROOT="${WIN_ROOT:-C:\\Users\\dev360_03\\Documents\\Visual Studio 2022\\Projects\\LocomoKeylocker-Desktop}"
 WIN_OUT="${WIN_ROOT}\\dist\\win-x64"
 
 echo "[publish-windows] Publishing Desktop + lkl-mcp.exe (self-contained=${SELF_CONTAINED})..."

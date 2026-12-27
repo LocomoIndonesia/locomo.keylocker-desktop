@@ -9,6 +9,7 @@
   const statusEl = document.getElementById("status-bar");
 
   let activeSchemaId = null;
+  let activeContext = {};
   let fieldInputs = {};
   let graceTimers = [];
 
@@ -35,6 +36,9 @@
     if (targetSchema) {
       payload.schema_id = targetSchema;
     }
+    if (activeContext && activeContext.approval_id) {
+      payload.approval_id = String(activeContext.approval_id);
+    }
     if (window.chrome && window.chrome.webview) {
       window.chrome.webview.postMessage({
         ActionId: actionId,
@@ -47,6 +51,7 @@
   function renderSchema(schema, context, clickGuardMs) {
     clearGraceTimers();
     activeSchemaId = schema.schema_id || null;
+    activeContext = context || {};
     fieldInputs = {};
     titleEl.textContent = schema.title || "Locomo KeyLocker";
     subtitleEl.textContent = schema.subtitle || "";

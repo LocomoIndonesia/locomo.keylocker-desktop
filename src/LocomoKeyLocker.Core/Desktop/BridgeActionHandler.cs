@@ -56,7 +56,6 @@ public sealed class BridgeActionHandler
     private readonly Action<string, string>? _saveActivationToken;
     private readonly Func<Task<bool>>? _verifyWindowsHello;
     private readonly Action? _onClearClipboard;
-    private readonly Func<string?>? _getActiveApprovalId;
     private readonly Argon2Params? _kdfParamsOverride;
 
     public BridgeActionHandler(
@@ -83,7 +82,6 @@ public sealed class BridgeActionHandler
         _saveActivationToken = saveActivationToken;
         _verifyWindowsHello = verifyWindowsHello;
         _onClearClipboard = onClearClipboard;
-        _getActiveApprovalId = getActiveApprovalId;
         _kdfParamsOverride = kdfParamsOverride;
     }
 
@@ -141,6 +139,9 @@ public sealed class BridgeActionHandler
                 if (!act.Ok || string.IsNullOrEmpty(act.ActivationToken))
                     return new BridgeResponse(false, "activation_failed", act.Message);
 
+                if (File.Exists(_vaultPath))
+                    return new BridgeResponse(false, "vault_already_exists", "Brankas lokal sudah ada. Gunakan Unlock atau pindahkan file lama terlebih dahulu.");
+
                 _saveActivationToken?.Invoke("locomo.id.activation", act.ActivationToken);
                 var session = VaultSession.CreateNew(_vaultPath, localMasterPass, _kdfParamsOverride);
                 _setSession(session);
@@ -171,7 +172,7 @@ public sealed class BridgeActionHandler
                     return new BridgeResponse(false, "hello_unavailable", "Windows Hello belum dikonfigurasi.");
                 bool ok = await _verifyWindowsHello().ConfigureAwait(false);
                 return ok
-                    ? new BridgeResponse(true, "hello_verified", "Identitas Windows Hello terverifikasi.")
+                    ? new BridgeResponse(true, "hello_verified_passphrase_required", "Windows Hello terverifikasi. Masukkan Master Passphrase untuk membuka kunci brankas.")
                     : new BridgeResponse(false, "hello_failed", "Verifikasi Windows Hello dibatalkan atau gagal.");
             }
 
@@ -208,6 +209,17 @@ public sealed class BridgeActionHandler
                 if ((category == "api" || category == "mcp") && urls.Count == 0)
                     return new BridgeResponse(false, "url_pin_required", "Kredensial API/MCP wajib memiliki minimal 1 Main URL / Base-URL Pin.");
 
+                foreach (var rawUrl in urls)
+                {
+                    if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var u) ||
+                        u.Scheme != Uri.UriSchemeHttps ||
+                        !string.IsNullOrEmpty(u.UserInfo) ||
+                        u.Host.Contains('*'))
+                    {
+                        return new BridgeResponse(false, "invalid_url_pin", $"Main URL tidak valid (wajib HTTPS, tanpa userinfo/wildcard): '{rawUrl}'.");
+                    }
+                }
+
                 var sec = session.ListSections().FirstOrDefault(s => string.Equals(s.Category, category, StringComparison.OrdinalIgnoreCase));
                 string sectionId = string.IsNullOrEmpty(sec.SectionId)
                     ? session.AddSection(category.ToUpperInvariant(), category).SectionId
@@ -230,8 +242,19 @@ public sealed class BridgeActionHandler
                 if (session is null || !session.IsUnlocked)
                     return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci.");
                 string handle = GetString(payload, "handle") ?? "";
-                session.RekeyItemDek(handle);
-                return new BridgeResponse(true, "rekey_done", $"DEK untuk '{handle}' telah di-rotate.");
+                try
+                {
+                    session.RekeyItemDek(handle);
+                    return new BridgeResponse(true, "rekey_done", $"DEK untuk '{handle}' telah di-rotate.");
+                }
+                catch (KeyNotFoundException)
+                {
+                    return new BridgeResponse(false, "handle_not_found", $"Handle tidak ditemukan: '{handle}'.");
+                }
+                catch (CryptoError ex)
+                {
+                    return new BridgeResponse(false, "rekey_failed", ex.Message);
+                }
             }
 
             case "rotate_passphrase":
@@ -240,21 +263,34 @@ public sealed class BridgeActionHandler
                 if (session is null || !session.IsUnlocked)
                     return new BridgeResponse(false, "vault_locked", "Brankas masih terkunci.");
                 string newPass = GetString(payload, "new_passphrase") ?? "";
-                session.RotatePassphrase(newPass, _kdfParamsOverride);
-                return new BridgeResponse(true, "passphrase_rotated", "Master Passphrase berhasil diperbarui (VRK re-wrap).");
+                try
+                {
+                    session.RotatePassphrase(newPass, _kdfParamsOverride);
+                    return new BridgeResponse(true, "passphrase_rotated", "Master Passphrase berhasil diperbarui (VRK re-wrap).");
+                }
+                catch (WeakPassphraseError ex)
+                {
+                    return new BridgeResponse(false, "weak_passphrase", ex.Message);
+                }
+                catch (CryptoError ex)
+                {
+                    return new BridgeResponse(false, "rotate_failed", ex.Message);
+                }
             }
 
             case "approve_once":
             case "deny":
             case "ignore_config":
             {
-                string? approvalId = GetString(payload, "approval_id") ?? _getActiveApprovalId?.Invoke();
+                string? approvalId = GetString(payload, "approval_id");
+                if (string.IsNullOrWhiteSpace(approvalId))
+                    return new BridgeResponse(false, "approval_id_required", "Permintaan HITL wajib menyertakan approval_id eksplisit.");
                 var decision = req.ActionId == "approve_once" ? ApprovalDecision.ApprovedOnce : ApprovalDecision.Denied;
-                bool resolved = !string.IsNullOrEmpty(approvalId) && _approvalManager.Decide(approvalId, decision);
+                bool resolved = _approvalManager.Decide(approvalId, decision);
                 return new BridgeResponse(
                     Ok: resolved,
                     Event: req.ActionId,
-                    Message: resolved ? $"Keputusan {decision} dikirim." : "Tidak ada permintaan HITL aktif.",
+                    Message: resolved ? $"Keputusan {decision} dikirim." : "Permintaan HITL sudah kedaluwarsa atau tidak ditemukan.",
                     CloseOverlay: true);
             }
 
