@@ -1,9 +1,14 @@
 using System.IO;
 using System.Threading;
 using System.Windows;
+using LocomoKeyLocker.Core.Hitl;
+using LocomoKeyLocker.Core.Mcp;
+using LocomoKeyLocker.Core.Proxy;
 using LocomoKeyLocker.Core.UiSchemas;
+using LocomoKeyLocker.Core.Vault;
 using LocomoKeyLocker.Desktop.Services;
 using LocomoKeyLocker.Desktop.UI;
+using LocomoKeyLocker.Windows;
 
 namespace LocomoKeyLocker.Desktop;
 
@@ -17,6 +22,11 @@ public partial class App : Application
     private FloatingHostWindow? _floatingWindow;
     private SchemaLoader? _schemaLoader;
     private DesktopBridgeRouter? _bridgeRouter;
+    private VaultSession? _vaultSession;
+    private SecretHttpProxy? _httpProxy;
+    private ApprovalManager? _approvalManager;
+    private NamedPipeMcpServer? _pipeServer;
+    private EmbeddedKestrelMcpHost? _kestrelHost;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -34,6 +44,45 @@ public partial class App : Application
         _schemaLoader = new SchemaLoader(schemasDir);
         _schemaLoader.LoadAndVerifyManifest();
 
+        string vaultPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "Locomo",
+            "KeyLockerDesktop",
+            "vault.lklvault");
+        if (File.Exists(vaultPath))
+        {
+            _vaultSession = VaultSession.OpenLocked(vaultPath);
+        }
+
+        _approvalManager = new ApprovalManager(req =>
+        {
+            Dispatcher.InvokeAsync(() =>
+            {
+                _trayManager?.UpdateStatus("Approval Pending", _vaultSession?.IsUnlocked ?? false, _approvalManager?.PendingCount ?? 1);
+                ShowFloatingSchema("hitl.on_demand", new Dictionary<string, object?>
+                {
+                    ["actor_agent"] = req.ActorAgent,
+                    ["target_handle"] = req.TargetHandle,
+                    ["command_preview"] = req.CommandPreview,
+                    ["script_sha256"] = req.ScriptSha256 ?? "-",
+                    ["vault_locked"] = !(_vaultSession?.IsUnlocked ?? false)
+                });
+            });
+        });
+
+        _httpProxy = new SecretHttpProxy();
+        var upstreamMcpProxy = new UpstreamMcpProxy(_httpProxy);
+        var mcpRouter = new McpJsonRpcRouter(_vaultSession, _httpProxy, upstreamMcpProxy, _approvalManager);
+
+        _pipeServer = new NamedPipeMcpServer(mcpRouter);
+        _pipeServer.Start();
+
+        _kestrelHost = new EmbeddedKestrelMcpHost(mcpRouter, tokenLookup: _ => null, EmbeddedKestrelMcpHost.DefaultPort);
+        _ = Task.Run(async () =>
+        {
+            try { await _kestrelHost.StartAsync(); } catch { /* port busy or unavailable */ }
+        });
+
         _bridgeRouter = new DesktopBridgeRouter(_schemaLoader);
         _mainWindow = new MainHostWindow(_schemaLoader, _bridgeRouter);
         _floatingWindow = new FloatingHostWindow(_schemaLoader, _bridgeRouter);
@@ -47,7 +96,7 @@ public partial class App : Application
                 ["target_handle"] = "lkl://demo/prod-web",
                 ["command_preview"] = "upload .env (template .env.example)",
                 ["script_sha256"] = "e3b0c44298fc1c14",
-                ["vault_locked"] = false
+                ["vault_locked"] = !(_vaultSession?.IsUnlocked ?? false)
             }),
             onPanicLock: HandlePanicLock,
             onExit: () =>
@@ -85,20 +134,30 @@ public partial class App : Application
 
     private void HandlePanicLock()
     {
-        _trayManager?.UpdateStatus("Locked (Panic Lock)", isUnlocked: false, pendingHitl: 0);
-        ShowMainSchema("auth.login", new Dictionary<string, object?> { ["status_note"] = "Vault locked by Panic Lock." });
+        _vaultSession?.Lock();
+        ClipboardGuard.ClearIfOwned();
+        int revoked = _approvalManager?.RevokeAll() ?? 0;
+        _trayManager?.UpdateStatus($"Locked (Panic Lock, {revoked} revoked)", isUnlocked: false, pendingHitl: 0);
+        ShowMainSchema("auth.login", new Dictionary<string, object?>
+        {
+            ["status_note"] = $"Vault locked by Panic Lock ({revoked} pending request revoked)."
+        });
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _pipeServer?.Dispose();
+        if (_kestrelHost is not null)
+        {
+            try { _kestrelHost.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2)); } catch { }
+        }
+        _httpProxy?.Dispose();
+        _vaultSession?.Dispose();
         _trayManager?.Dispose();
+
         if (_ownsMutex && _instanceMutex is not null)
         {
-            try
-            {
-                _instanceMutex.ReleaseMutex();
-            }
-            catch (ApplicationException) { }
+            try { _instanceMutex.ReleaseMutex(); } catch (ApplicationException) { }
         }
         _instanceMutex?.Dispose();
         base.OnExit(e);
