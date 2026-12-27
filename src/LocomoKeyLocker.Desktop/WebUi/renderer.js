@@ -226,7 +226,7 @@
           const ms = msg.click_guard_ms !== undefined
             ? msg.click_guard_ms
             : (msg.schema.window ? msg.schema.window.click_guard_ms : 0);
-          renderSchema(msg.schema, {}, ms);
+          renderSchema(msg.schema, msg.context || {}, ms);
           if (msg.message && msg.message !== "OK") {
             setStatus(msg.message, Boolean(msg.ok));
           }

@@ -126,7 +126,8 @@ public partial class MainHostWindow : Window
                 ok = resp.Ok,
                 evt = resp.Event,
                 message = resp.Message,
-                schema = resp.Schema
+                schema = resp.Schema,
+                context = resp.Context ?? []
             }));
         }
         catch (Exception ex)

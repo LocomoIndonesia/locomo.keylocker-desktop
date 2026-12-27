@@ -9,6 +9,8 @@
     { "type": "code_readonly", "bind": "stats_summary", "label": "Ringkasan Brankas" }
   ],
   "actions": [
+    { "id": "navigate", "label": "1-Click MCP", "style": "secondary", "require_grace": false, "target_schema": "settings.mcp_connect" },
+    { "id": "navigate", "label": "Keamanan", "style": "secondary", "require_grace": false, "target_schema": "settings.security" },
     { "id": "navigate", "label": "+ Tambah Rahasia", "style": "primary", "require_grace": false, "target_schema": "vault.item_form" },
     { "id": "panic_lock", "label": "Panic Lock", "style": "danger", "require_grace": false }
   ]

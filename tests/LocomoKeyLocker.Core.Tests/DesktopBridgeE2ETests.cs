@@ -65,6 +65,9 @@ public class DesktopBridgeE2ETests
             Assert.True(regOk.Ok);
             Assert.NotNull(savedToken);
             Assert.True(session?.IsUnlocked);
+            Assert.NotNull(regOk.Context);
+            Assert.Contains("Aktif", regOk.Context!["proxy_status"]?.ToString());
+            Assert.Contains("Terbuka", regOk.Context!["stats_summary"]?.ToString());
 
             // 2b. Second register_activate must NOT overwrite existing vault
             var overwrite = await handler.HandleMessageAsync(JsonSerializer.Serialize(new

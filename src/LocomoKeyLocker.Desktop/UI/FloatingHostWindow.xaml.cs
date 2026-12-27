@@ -143,6 +143,7 @@ public partial class FloatingHostWindow : Window
                 evt = resp.Event,
                 message = resp.Message,
                 schema = resp.Schema,
+                context = resp.Context ?? [],
                 click_guard_ms = graceFloor
             }));
         }

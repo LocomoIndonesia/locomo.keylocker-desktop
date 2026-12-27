@@ -18,7 +18,8 @@ public sealed record BridgeResponse(
     string Event,
     string Message,
     UiSchemaDocument? Schema = null,
-    bool CloseOverlay = false);
+    bool CloseOverlay = false,
+    Dictionary<string, object?>? Context = null);
 
 /// <summary>
 /// Core UI-to-Engine bridge handler (strict action whitelist, zero secret leakage in responses/logs).
@@ -373,12 +374,80 @@ public sealed class BridgeActionHandler
         try
         {
             var schema = _schemaLoader.LoadSchema(schemaId);
-            return new BridgeResponse(true, "schema_loaded", message, schema);
+            var context = BuildContextForSchema(schemaId);
+            return new BridgeResponse(true, "schema_loaded", message, schema, CloseOverlay: false, Context: context);
         }
         catch (SchemaIntegrityException ex)
         {
             return new BridgeResponse(false, "schema_integrity_error", ex.Message);
         }
+    }
+
+    private Dictionary<string, object?> BuildContextForSchema(string schemaId)
+    {
+        var session = _getSession();
+        if (schemaId == "vault.dashboard")
+        {
+            int sectionCount = session?.ListSections().Count ?? 0;
+            var refs = session?.ListRefs() ?? [];
+            int pinnedCount = refs.Count(r => r.AllowedBaseUrls.Count > 0);
+            int pendingHitl = _approvalManager.PendingCount;
+            string vaultState = session is null
+                ? "Belum Dibuat"
+                : (session.IsUnlocked ? "Terbuka (AES-256-GCM)" : "Terkunci");
+
+            string summary = refs.Count == 0
+                ? $"Status: {vaultState} | Section: {sectionCount} | Rahasia: 0 | HITL Pending: {pendingHitl}\nBelum ada rahasia tersimpan. Klik '+ Tambah Rahasia' untuk mulai."
+                : $"Status: {vaultState} | Section: {sectionCount} | Rahasia: {refs.Count} (URL-Pinned: {pinnedCount}) | HITL Pending: {pendingHitl}\n" +
+                  string.Join("\n", refs.Take(8).Select(r => $"• {r.Handle} ({r.Kind})"));
+
+            return new Dictionary<string, object?>
+            {
+                ["proxy_status"] = "API & MCP Proxy Aktif — Named Pipe + 127.0.0.1:8255 (Zero-Exposure)",
+                ["stats_summary"] = summary
+            };
+        }
+
+        if (schemaId == "settings.mcp_connect")
+        {
+            var agents = McpConfigRegistrar.DetectAgents();
+            string detected = string.Join("\n", agents.Select(a =>
+                $"{(a.Detected ? "✓" : "○")} {a.DisplayName} — {a.ConfigPath}"));
+            return new Dictionary<string, object?>
+            {
+                ["detected_summary"] = string.IsNullOrEmpty(detected) ? "Tidak ada agent terdeteksi." : detected
+            };
+        }
+
+        if (schemaId == "settings.security")
+        {
+            var manifest = _schemaLoader.LoadAndVerifyManifest();
+            return new Dictionary<string, object?>
+            {
+                ["activation_status"] = "Teraktivasi (DPAPI lokal — siap offline)",
+                ["schema_pack_version"] = manifest.SchemaPackVersion
+            };
+        }
+
+        if (schemaId == "auth.first_run")
+        {
+            return new Dictionary<string, object?>
+            {
+                ["ecosystem_summary"] = "locomo.id (aktivasi & registry) + locomo.agent (opsional) + keylocker-desktop (brankas 100% lokal)"
+            };
+        }
+
+        if (schemaId == "auth.login")
+        {
+            return new Dictionary<string, object?>
+            {
+                ["status_note"] = session is null
+                    ? "Belum ada brankas lokal."
+                    : (session.IsUnlocked ? "Brankas terbuka." : "Teraktivasi — masukkan Master Passphrase atau Windows Hello.")
+            };
+        }
+
+        return [];
     }
 
     private static string? GetString(Dictionary<string, object?>? dict, string key)
