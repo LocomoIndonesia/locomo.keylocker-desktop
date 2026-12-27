@@ -116,4 +116,7 @@ public sealed class UiActionSpec
 
     [JsonPropertyName("require_grace")]
     public bool RequireGrace { get; set; }
+
+    [JsonPropertyName("target_schema")]
+    public string? TargetSchema { get; set; }
 }

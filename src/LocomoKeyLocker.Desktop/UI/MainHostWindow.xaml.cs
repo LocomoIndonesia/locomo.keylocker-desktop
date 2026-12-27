@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO;
 using System.Text.Json;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using LocomoKeyLocker.Core.UiSchemas;
@@ -13,8 +14,11 @@ namespace LocomoKeyLocker.Desktop.UI;
 public partial class MainHostWindow : Window
 {
     private const string VirtualHost = "keylocker.local";
+    private const string VirtualOriginPrefix = "https://keylocker.local/";
     private readonly SchemaLoader _schemaLoader;
     private readonly DesktopBridgeRouter _bridgeRouter;
+    private readonly SemaphoreSlim _initLock = new(1, 1);
+    private TaskCompletionSource<bool>? _navTcs;
     private bool _allowClose;
     private bool _wvReady;
 
@@ -57,15 +61,41 @@ public partial class MainHostWindow : Window
     {
         if (_wvReady)
             return;
-        await Browser.EnsureCoreWebView2Async();
-        string webUiDir = Path.Combine(AppContext.BaseDirectory, "WebUi");
-        Browser.CoreWebView2.SetVirtualHostNameToFolderMapping(
-            VirtualHost, webUiDir, CoreWebView2HostResourceAccessKind.DenyCors);
-        Browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
-        Browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
-        Browser.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
-        Browser.Source = new Uri($"https://{VirtualHost}/index.html");
-        _wvReady = true;
+
+        await _initLock.WaitAsync();
+        try
+        {
+            if (_wvReady)
+                return;
+
+            await Browser.EnsureCoreWebView2Async();
+            string webUiDir = Path.Combine(AppContext.BaseDirectory, "WebUi");
+            Browser.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                VirtualHost, webUiDir, CoreWebView2HostResourceAccessKind.DenyCors);
+            Browser.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            Browser.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+
+            Browser.CoreWebView2.NavigationStarting += (_, args) =>
+            {
+                if (!args.Uri.StartsWith(VirtualOriginPrefix, StringComparison.OrdinalIgnoreCase))
+                    args.Cancel = true;
+            };
+            Browser.CoreWebView2.NewWindowRequested += (_, args) => args.Handled = true;
+            Browser.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+
+            _navTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Browser.CoreWebView2.NavigationCompleted += (_, args) =>
+            {
+                _navTcs?.TrySetResult(args.IsSuccess);
+            };
+            Browser.Source = new Uri($"{VirtualOriginPrefix}index.html");
+            await _navTcs.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            _wvReady = true;
+        }
+        finally
+        {
+            _initLock.Release();
+        }
     }
 
     public async Task RenderSchemaAsync(string schemaId, Dictionary<string, object?>? context = null)
@@ -84,6 +114,9 @@ public partial class MainHostWindow : Window
 
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if (!e.Source.StartsWith(VirtualOriginPrefix, StringComparison.OrdinalIgnoreCase))
+            return;
+
         var resp = _bridgeRouter.HandleMessage(e.WebMessageAsJson);
         Browser.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new
         {

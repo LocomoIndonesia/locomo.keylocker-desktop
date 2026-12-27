@@ -22,7 +22,7 @@
     {
       "id": "vault.dashboard",
       "path": "vault/dashboard.json",
-      "sha256": "786dbe8f56e1fba4bcfa6d82b78fcb7ec0a0654b94b4dd1a7ce17b7d461a7057"
+      "sha256": "d0be451b461a04a87d753391089bb61f5cafca43f394d1d5da6c9c43edfb788d"
     },
     {
       "id": "vault.item_form",

@@ -11,6 +11,7 @@ public partial class App : Application
 {
     private const string SingleInstanceMutexName = @"Local\LocomoKeyLockerDesktop.SingleInstance";
     private Mutex? _instanceMutex;
+    private bool _ownsMutex;
     private TrayIconManager? _trayManager;
     private MainHostWindow? _mainWindow;
     private FloatingHostWindow? _floatingWindow;
@@ -22,6 +23,7 @@ public partial class App : Application
         base.OnStartup(e);
 
         _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+        _ownsMutex = createdNew;
         if (!createdNew)
         {
             Shutdown(0);
@@ -90,7 +92,14 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _trayManager?.Dispose();
-        _instanceMutex?.ReleaseMutex();
+        if (_ownsMutex && _instanceMutex is not null)
+        {
+            try
+            {
+                _instanceMutex.ReleaseMutex();
+            }
+            catch (ApplicationException) { }
+        }
         _instanceMutex?.Dispose();
         base.OnExit(e);
     }

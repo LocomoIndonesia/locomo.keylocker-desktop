@@ -10,6 +10,12 @@
 
   let activeSchemaId = null;
   let fieldInputs = {};
+  let graceTimers = [];
+
+  function clearGraceTimers() {
+    graceTimers.forEach(function (tid) { clearTimeout(tid); });
+    graceTimers = [];
+  }
 
   function clearChildren(el) {
     while (el.firstChild) el.removeChild(el.firstChild);
@@ -20,12 +26,15 @@
     statusEl.classList.toggle("hidden", !text);
   }
 
-  function postAction(actionId) {
+  function postAction(actionId, targetSchema) {
     const payload = {};
     Object.keys(fieldInputs).forEach(function (key) {
       const inp = fieldInputs[key];
       payload[key] = inp.type === "checkbox" ? Boolean(inp.checked) : String(inp.value || "");
     });
+    if (targetSchema) {
+      payload.schema_id = targetSchema;
+    }
     if (window.chrome && window.chrome.webview) {
       window.chrome.webview.postMessage({
         ActionId: actionId,
@@ -36,6 +45,7 @@
   }
 
   function renderSchema(schema, context, clickGuardMs) {
+    clearGraceTimers();
     activeSchemaId = schema.schema_id || null;
     fieldInputs = {};
     titleEl.textContent = schema.title || "Locomo KeyLocker";
@@ -117,12 +127,13 @@
       }
       if (a.require_grace && graceMs > 0) {
         btn.disabled = true;
-        setTimeout(function () {
+        const tid = setTimeout(function () {
           btn.disabled = false;
         }, graceMs);
+        graceTimers.push(tid);
       }
       btn.addEventListener("click", function () {
-        postAction(a.id);
+        postAction(a.id, a.target_schema || null);
       });
       actionsEl.appendChild(btn);
     });
@@ -136,7 +147,10 @@
         renderSchema(msg.schema, msg.context || {}, msg.click_guard_ms || 0);
       } else if (msg.type === "bridge_response") {
         if (msg.schema) {
-          renderSchema(msg.schema, {}, msg.schema.window ? msg.schema.window.click_guard_ms : 0);
+          const ms = msg.click_guard_ms !== undefined
+            ? msg.click_guard_ms
+            : (msg.schema.window ? msg.schema.window.click_guard_ms : 0);
+          renderSchema(msg.schema, {}, ms);
         } else {
           setStatus(msg.message || "");
         }

@@ -7,6 +7,7 @@ namespace LocomoKeyLocker.Windows;
 /// <summary>
 /// Stores non-vault opaque tokens (e.g. locomo.id one-time activation token, desktop pairing token)
 /// encrypted via Windows DPAPI scoped strictly to CurrentUser.
+/// Collision-free filenames via SHA-256 suffix.
 /// </summary>
 public sealed class DpapiTokenStore
 {
@@ -27,15 +28,25 @@ public sealed class DpapiTokenStore
         Directory.CreateDirectory(_baseDir);
         string path = ResolvePath(name);
         byte[] plain = Encoding.UTF8.GetBytes(tokenValue);
+        string tmp = $"{path}.tmp.{Guid.NewGuid():N}";
         try
         {
             byte[] protectedBytes = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
-            string tmp = $"{path}.tmp.{Guid.NewGuid():N}";
             File.WriteAllBytes(tmp, protectedBytes);
             if (File.Exists(path))
                 File.Replace(tmp, path, null, true);
             else
                 File.Move(tmp, path);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmp))
+                    File.Delete(tmp);
+            }
+            catch { }
+            throw;
         }
         finally
         {
@@ -70,9 +81,10 @@ public sealed class DpapiTokenStore
 
     private string ResolvePath(string name)
     {
-        string safe = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
-        if (string.IsNullOrWhiteSpace(safe))
+        if (string.IsNullOrWhiteSpace(name))
             throw new ArgumentException("Invalid token name.", nameof(name));
-        return Path.Combine(_baseDir, $"{safe}.dpapi");
+        string safe = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_'));
+        string hashSuffix = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name))).ToLowerInvariant()[..12];
+        return Path.Combine(_baseDir, $"{safe}_{hashSuffix}.dpapi");
     }
 }

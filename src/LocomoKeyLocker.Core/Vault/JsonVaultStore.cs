@@ -94,25 +94,40 @@ public sealed class JsonVaultStore
         string dir = Path.GetDirectoryName(_vaultPath)
             ?? throw new InvalidOperationException("Cannot determine vault directory.");
         Directory.CreateDirectory(dir);
+        ApplyOwnerOnlyAcl(dir);
 
         string tmpPath = $"{_vaultPath}.tmp.{Guid.NewGuid():N}";
         document.Meta.UpdatedAtUtc = DateTimeOffset.UtcNow;
 
-        byte[] serialized = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
-        using (var fs = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        try
         {
-            fs.Write(serialized, 0, serialized.Length);
-            fs.Flush(flushToDisk: true);
-        }
+            byte[] serialized = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
+            using (var fs = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(serialized, 0, serialized.Length);
+                fs.Flush(flushToDisk: true);
+            }
 
-        if (File.Exists(_vaultPath))
-        {
-            RotateBackups();
-            File.Replace(tmpPath, _vaultPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            if (File.Exists(_vaultPath))
+            {
+                RotateBackups();
+                File.Replace(tmpPath, _vaultPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            }
+            else
+            {
+                File.Move(tmpPath, _vaultPath);
+            }
+            ApplyOwnerOnlyAcl(_vaultPath);
         }
-        else
+        catch
         {
-            File.Move(tmpPath, _vaultPath);
+            try
+            {
+                if (File.Exists(tmpPath))
+                    File.Delete(tmpPath);
+            }
+            catch { /* best-effort cleanup */ }
+            throw;
         }
     }
 
@@ -124,9 +139,46 @@ public sealed class JsonVaultStore
             string newer = $"{_vaultPath}.bak.{i - 1}";
             if (File.Exists(newer))
             {
-                File.Copy(newer, older, overwrite: true);
+                AtomicCopyFile(newer, older);
             }
         }
-        File.Copy(_vaultPath, $"{_vaultPath}.bak.1", overwrite: true);
+        AtomicCopyFile(_vaultPath, $"{_vaultPath}.bak.1");
+    }
+
+    private static void AtomicCopyFile(string source, string destination)
+    {
+        string tmp = $"{destination}.tmp.{Guid.NewGuid():N}";
+        try
+        {
+            File.Copy(source, tmp, overwrite: true);
+            if (File.Exists(destination))
+                File.Replace(tmp, destination, destinationBackupFileName: null, ignoreMetadataErrors: true);
+            else
+                File.Move(tmp, destination);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tmp))
+                    File.Delete(tmp);
+            }
+            catch { }
+            throw;
+        }
+    }
+
+    private static void ApplyOwnerOnlyAcl(string path)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsMacOS())
+            return;
+        try
+        {
+            var mode = Directory.Exists(path)
+                ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                : UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            File.SetUnixFileMode(path, mode);
+        }
+        catch { /* best-effort on filesystems without POSIX perms */ }
     }
 }
