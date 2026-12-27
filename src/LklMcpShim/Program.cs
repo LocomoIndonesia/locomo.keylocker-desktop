@@ -16,8 +16,9 @@ internal static class Program
 
     private static async Task<int> Main()
     {
-        Console.InputEncoding = Encoding.UTF8;
-        Console.OutputEncoding = Encoding.UTF8;
+        var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        Console.InputEncoding = utf8NoBom;
+        Console.OutputEncoding = utf8NoBom;
 
         string? line;
         while ((line = await Console.In.ReadLineAsync().ConfigureAwait(false)) is not null)
@@ -132,7 +133,7 @@ internal static class Program
             {
                 FileName = exePath,
                 Arguments = "--tray",
-                UseShellExecute = false,
+                UseShellExecute = true,
                 WorkingDirectory = AppContext.BaseDirectory
             });
         }

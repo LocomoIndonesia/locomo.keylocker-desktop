@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace LocomoKeyLocker.Desktop.Services;
 
@@ -40,6 +41,7 @@ public sealed class EmbeddedKestrelMcpHost : IAsyncDisposable
     public async Task StartAsync(CancellationToken ct = default)
     {
         var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel(opts =>
         {
             opts.Limits.MaxRequestBodySize = MaxRequestBodyBytes;
