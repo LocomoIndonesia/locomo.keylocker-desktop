@@ -1,0 +1,10 @@
+{
+  "project_code": "locomo-keylocker-desktop",
+  "project_name": "Locomo KeyLocker Desktop (Standalone WPF .NET 8)",
+  "wsl_path": "/home/dev360_03/locomo-factory/locomo.keylocker-desktop",
+  "windows_path": "C:\\Users\\dev360_03\\Documents\\Visual Studio 2022\\Projects\\LocomoKeylocker-Desktop",
+  "gateway_url": "http://127.0.0.1:8000",
+  "os_version": "12.5.0",
+  "bootstrap_version": "12.5.0",
+  "template_hash": "0295e4a77938"
+}
